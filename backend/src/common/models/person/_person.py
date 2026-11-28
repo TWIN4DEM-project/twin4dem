@@ -1,9 +1,15 @@
+from typing import TYPE_CHECKING
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, F
 
 from common.models import Country
+
 from ._office_holding import OfficeSpan
+from ._party_membership import PartyMembership, PartyMembershipPeriod
+
+if TYPE_CHECKING:
+    from common.models.party import PartyPosition
 
 
 class Person(models.Model):
@@ -16,6 +22,14 @@ class Person(models.Model):
     @property
     def office_spans(self) -> models.QuerySet["OfficeSpan"]:
         return OfficeSpan.objects.filter(subject__person=self)
+
+    @property
+    def party_membership_periods(self) -> models.QuerySet["PartyMembershipPeriod"]:
+        return PartyMembershipPeriod.objects.filter(subject__person=self)
+
+    def related_party_positions(self) -> models.QuerySet["PartyPosition"]:
+        distinct_parties = self.party_membership_periods.values("party")
+        return PartyMembership.objects.related_positions(parties=distinct_parties)
 
     class Meta:
         db_table = "people"

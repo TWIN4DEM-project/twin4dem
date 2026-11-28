@@ -261,3 +261,22 @@ def test_two_simultaneous_party_memberships_raises_error(
             "a test name's membership already occupies the time frame [-inf, +inf) on timeline 'default'."
         ]
     }
+
+
+@pytest.mark.parametrize(
+    "party,expected_position",
+    [
+        (PartyPositionType.MAJORITY, PartyPositionType.MAJORITY),
+        (PartyPositionType.OPPOSITION, PartyPositionType.OPPOSITION),
+        (PartyPositionType.INDEPENDENT, PartyPositionType.INDEPENDENT),
+    ],
+    indirect=["party"],
+    ids=["majority", "opposition", "independent"],
+)
+def test_person_related_positions(test_person, party_member, party, expected_position):
+    party_member.periods.occupy(party_member, party=party)
+
+    actual = list(test_person.related_party_positions())
+
+    assert len(actual) == 1
+    assert actual[0].position == expected_position
