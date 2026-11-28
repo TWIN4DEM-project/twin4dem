@@ -55,9 +55,15 @@ class PartyMembership(TimeFrameSubject):
 
     objects = PartyMembershipQuerySet.as_manager()
 
+    def time_frame_label(self) -> str:
+        return f"{self.person.name}'s membership"
+
     @property
     def time_frames(self) -> models.Manager:
         return self.periods
+
+    def sibling_time_frames(self) -> models.QuerySet:
+        return PartyMembershipPeriod.objects.filter(subject__in=self.siblings())
 
     def most_recent_positions(
         self, timeline: VirtualTimeline | int | None = None
