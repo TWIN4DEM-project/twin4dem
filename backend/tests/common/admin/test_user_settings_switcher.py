@@ -65,6 +65,17 @@ def test_switch_selects_context_for_next_request(admin_client, admin_user):
     assert f'value="{selected.pk}" selected' in options
 
 
+def test_switch_message_names_the_selected_context(admin_client, admin_user):
+    selected = UserSettings.objects.create(user=admin_user, label="switched")
+
+    admin_client.post(
+        reverse("admin:select_user_settings"), {"user_settings": selected.pk}
+    )
+    page = admin_client.get(reverse("admin:index")).content.decode()
+
+    assert f"Global context set to switched ({admin_user} - {selected.pk})." in page
+
+
 @pytest.mark.parametrize("settings_id", ["foreign", "missing"])
 def test_foreign_context_selection_is_rejected(
     staff_client, staff_settings, test_user_settings, settings_id

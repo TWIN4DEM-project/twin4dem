@@ -61,5 +61,9 @@ class Twin4DemAdminSite(AdminSite):
             self._list_user_settings(request), pk=request.POST.get("user_settings")
         )
         set_current_settings(request, user_settings)
-        messages.success(request, f"Global context set to {user_settings}.")
+        messages.success(
+            request,
+            f"Global context set to {user_settings.label} "
+            f"({user_settings.user} - {user_settings.pk}).",
+        )
         return HttpResponseRedirect(reverse("admin:index"))
