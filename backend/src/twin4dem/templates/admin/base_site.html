@@ -8,6 +8,24 @@
     <link rel="stylesheet" href="{% static 'admin_theme.css' %}">
 {% endblock %}
 
+{% block usertools %}
+<div id="admin-header-tools">
+    {% if has_permission %}
+    <form method="post" action="{% url 'admin:select_user_settings' %}">
+        {% csrf_token %}
+        <label for="admin-global-context">Global context</label>
+        <select id="admin-global-context" name="user_settings">
+            {% for user_settings in available_user_settings %}
+            <option value="{{ user_settings.id }}"{% if user_settings.id == current_user_settings_id %} selected{% endif %}>{% if user.is_superuser %}{{ user_settings.label }} ({{ user_settings.user }} - {{ user_settings.id }}){% else %}{{ user_settings.label }}{% endif %}</option>
+            {% endfor %}
+        </select>
+        <button type="submit">Switch</button>
+    </form>
+    {% endif %}
+    {{ block.super }}
+</div>
+{% endblock %}
+
 {% block branding %}
 <div style="display: flex; align-items: center; gap: 24px;">
     <a href="/" style="

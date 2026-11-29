@@ -34,3 +34,34 @@ html[data-theme="auto"] {
     --default-button-bg: var(--twin-primary);
     --default-button-hover-bg: var(--twin-primary-soft);
 }
+
+#admin-header-tools {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+}
+
+#admin-header-tools form {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+}
+
+#admin-header-tools label {
+    color: var(--header-color);
+    font-size: 0.6875rem;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+#admin-header-tools button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--header-link-color);
+    font-size: 0.6875rem;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    cursor: pointer;
+}
