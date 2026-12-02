@@ -32,12 +32,10 @@ def test_party_membership_with_periods(party_member, party):
     ids=["majority", "opposition", "independent"],
 )
 def test_party_membership_period(party_member, party, expected_position):
-    membership_period = PartyMembershipPeriod.objects.create(
-        subject=party_member,
-        party=party,
-    )
+    membership_period = party_member.periods.occupy(party_member, party=party)
 
     assert membership_period.party == party
+    assert list(party_member.person.membership_periods) == [membership_period]
 
 
 @pytest.mark.parametrize(

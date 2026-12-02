@@ -29,11 +29,11 @@ class Person(models.Model):
         return PartyLeadershipStint.objects.filter(subject__person=self)
 
     @property
-    def party_membership_periods(self) -> models.QuerySet["PartyMembershipPeriod"]:
+    def membership_periods(self) -> models.QuerySet["PartyMembershipPeriod"]:
         return PartyMembershipPeriod.objects.filter(subject__person=self)
 
     def related_party_positions(self) -> models.QuerySet["PartyPosition"]:
-        distinct_parties = self.party_membership_periods.values("party")
+        distinct_parties = self.membership_periods.values("party")
         return PartyMembership.objects.related_positions(parties=distinct_parties)
 
     class Meta:
