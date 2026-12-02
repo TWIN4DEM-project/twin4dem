@@ -17,6 +17,26 @@ def test_senator(test_person, senat):
     assert senat.office_holders.first() == senator
 
 
+def test_prime_minister(test_person, cabinet):
+    minister = OfficeHolding.objects.create(person=test_person, institution=cabinet)
+    minister.spans.occupy(minister, is_head=True)
+
+    assert test_person.office_spans.count() == 1
+    actual: OfficeSpan = test_person.office_spans.get()
+    assert actual.is_head
+    assert actual.role is None
+
+
+def test_minister_custom_role(test_person, cabinet):
+    minister = OfficeHolding.objects.create(person=test_person, institution=cabinet)
+    minister.spans.occupy(minister, role="minister of culture")
+
+    assert test_person.office_spans.count() == 1
+    actual: OfficeSpan = test_person.office_spans.get()
+    assert actual.role == "minister of culture"
+    assert not actual.is_head
+
+
 def test_senator_office_span(test_person, senat, dt, django_assert_max_num_queries):
     senator = OfficeHolding.objects.create(person=test_person, institution=senat)
 
