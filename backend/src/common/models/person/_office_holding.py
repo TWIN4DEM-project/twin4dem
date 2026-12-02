@@ -11,16 +11,10 @@ class OfficeHolding(TimeFrameSubject):
     person = models.ForeignKey(
         "Person", on_delete=models.CASCADE, null=False, related_name="offices"
     )
-    institution = models.ForeignKey(
-        "Institution",
-        on_delete=models.CASCADE,
-        null=False,
-        related_name="office_holders",
-    )
     sibling_fields = ("person",)
 
     def time_frame_label(self) -> str:
-        return f"{self.person.name} ({self.institution.label})"
+        return f"{self.person.name}"
 
     def time_frames(self) -> models.Manager:
         return self.spans
@@ -30,8 +24,15 @@ class OfficeHolding(TimeFrameSubject):
 
 
 class OfficeSpan(TimeFrameModel):
+    UNSPECIFIED_ROLE = "<unspecified>"
     subject = models.ForeignKey(
         OfficeHolding, on_delete=models.CASCADE, null=False, related_name="spans"
+    )
+    institution = models.ForeignKey(
+        "Institution",
+        on_delete=models.CASCADE,
+        null=False,
+        related_name="office_holders",
     )
     role = models.CharField(max_length=50, null=True, blank=True, default=None)
     is_head = models.BooleanField(null=False, blank=False, default=False)
@@ -39,3 +40,9 @@ class OfficeSpan(TimeFrameModel):
     @property
     def person(self) -> "Person":
         return self.subject.person
+
+    def __str__(self):
+        base = super().__str__()
+        role = self.role or self.UNSPECIFIED_ROLE
+        head = "*" if self.is_head else ""
+        return f"{head}{role} {base}"
