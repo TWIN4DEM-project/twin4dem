@@ -43,6 +43,7 @@ class TimeFrameQuerySet(models.QuerySet):
         valid_from: datetime | None = None,
         valid_to: datetime | None = None,
         timelines: Iterable[VirtualTimeline] = (),
+        **model_kwargs,
     ) -> models.Model:
         """
         Validate and create a time frame for the subject, restricted to the given
@@ -55,6 +56,7 @@ class TimeFrameQuerySet(models.QuerySet):
             subject=subject,
             valid_from=valid_from,
             valid_to=valid_to,
+            **model_kwargs,
         )
         frame.pending_timelines = timelines or None
         with transaction.atomic():

@@ -1,4 +1,6 @@
 import pytest
+from django.core.exceptions import ValidationError
+
 from common.models import (
     PartyPositionType,
     PartyPosition,
@@ -10,8 +12,13 @@ from common.models import (
 pytestmark = pytest.mark.django_db
 
 
-def test_party_membership_create(party_member):
+def test_party_membership_with_periods(party_member, party):
+    party_member.periods.occupy(party_member, party=party)
+
     assert party_member is not None
+    assert party_member.periods.count() == 1
+    period = party_member.periods.get()
+    assert period.party == party
 
 
 @pytest.mark.parametrize(
@@ -25,12 +32,10 @@ def test_party_membership_create(party_member):
     ids=["majority", "opposition", "independent"],
 )
 def test_party_membership_period(party_member, party, expected_position):
-    membership_period = PartyMembershipPeriod.objects.create(
-        subject=party_member,
-        party=party,
-    )
+    membership_period = party_member.periods.occupy(party_member, party=party)
 
     assert membership_period.party == party
+    assert list(party_member.person.membership_periods) == [membership_period]
 
 
 @pytest.mark.parametrize(
@@ -235,3 +240,41 @@ def test_party_membership_period_timeline_restricts_positions(
     # The membership period only covers the default timeline, so the party's
     # position on the alternate timeline must not leak into the result.
     assert len(party_member.most_recent_positions()) == 0
+
+
+def test_two_simultaneous_party_memberships_raises_error(
+    party_member, majority_party, opposition_party, default_timeline
+):
+    party_member.periods.occupy(
+        party_member, timelines=[default_timeline], party=majority_party
+    )
+
+    with pytest.raises(ValidationError) as err_proxy:
+        party_member.periods.occupy(
+            party_member, timelines=[default_timeline], party=opposition_party
+        )
+
+    assert err_proxy.value.message_dict == {
+        "__all__": [
+            "a test name's membership already occupies the time frame [-inf, +inf) on timeline 'default'."
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    "party,expected_position",
+    [
+        (PartyPositionType.MAJORITY, PartyPositionType.MAJORITY),
+        (PartyPositionType.OPPOSITION, PartyPositionType.OPPOSITION),
+        (PartyPositionType.INDEPENDENT, PartyPositionType.INDEPENDENT),
+    ],
+    indirect=["party"],
+    ids=["majority", "opposition", "independent"],
+)
+def test_person_related_positions(test_person, party_member, party, expected_position):
+    party_member.periods.occupy(party_member, party=party)
+
+    actual = list(test_person.related_party_positions())
+
+    assert len(actual) == 1
+    assert actual[0].position == expected_position
