@@ -34,3 +34,59 @@ html[data-theme="auto"] {
     --default-button-bg: var(--twin-primary);
     --default-button-hover-bg: var(--twin-primary-soft);
 }
+
+#header {
+    align-items: flex-start;
+}
+
+#admin-header-tools {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.3rem;
+}
+
+#admin-header-tools #user-tools {
+    margin: 0;
+}
+
+#admin-global-context-form {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+}
+
+#admin-global-context-form label {
+    color: var(--header-color);
+    font-size: 0.6875rem;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+#admin-global-context-form select {
+    padding: 2px 4px;
+    font-size: 0.75rem;
+}
+
+#admin-global-context-form button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link-fg);
+    font-size: 0.8125rem;
+    cursor: pointer;
+}
+
+#admin-global-context-form button svg {
+    width: 14px;
+    height: 14px;
+    fill: currentColor;
+}
+
+#admin-global-context-form button:hover {
+    text-decoration: underline;
+}
