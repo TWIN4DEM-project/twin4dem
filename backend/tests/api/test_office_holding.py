@@ -233,3 +233,70 @@ def test_superuser_lists_people_of_all_users(
     response = admin_client.get(list_url())
 
     assert [person["id"] for person in response.json()] == [john.id, user_person.id]
+
+
+def test_list_filtered_by_person(admin_client, john, jane, government):
+    hold(john, government)
+    hold(jane, government)
+
+    response = admin_client.get(list_url(), {"person": jane.id})
+
+    assert response.status_code == 200
+    assert [person["id"] for person in response.json()] == [jane.id]
+
+
+def test_list_filtered_by_other_users_person_empty(user_client, john, government):
+    hold(john, government)
+
+    response = user_client.get(list_url(), {"person": john.id})
+
+    assert response.json() == []
+
+
+def test_list_filtered_by_institution_shows_its_current_holders(
+    admin_client, john, jane, government, parliament
+):
+    hold(john, government)
+    hold(jane, parliament)
+
+    response = admin_client.get(list_url(), {"institution": parliament.id})
+
+    assert response.status_code == 200
+    assert [person["id"] for person in response.json()] == [jane.id]
+
+
+def test_list_filtered_by_institution_shows_only_its_offices(
+    admin_client, john, government, parliament, default_timeline, alternate_timeline
+):
+    hold(john, government, timeline=default_timeline)
+    in_parliament = hold(john, parliament, timeline=alternate_timeline)
+
+    response = admin_client.get(list_url(), {"institution": parliament.id})
+
+    [person] = response.json()
+    assert [office["id"] for office in person["currentOffice"]] == [in_parliament.id]
+
+
+def test_list_filtered_by_institution_excludes_past_holders(
+    admin_client, john, government, parliament
+):
+    hold(john, parliament, 2000, 2010)
+    hold(john, government, 2010)
+
+    response = admin_client.get(list_url(), {"institution": parliament.id})
+
+    assert response.json() == []
+
+
+@pytest.mark.parametrize(
+    "query, errors",
+    [
+        ({"person": "John"}, {"person": ["A valid integer is required."]}),
+        ({"institution": "cabinet"}, {"institution": ["A valid integer is required."]}),
+    ],
+)
+def test_list_invalid_filter_400(admin_client, query, errors):
+    response = admin_client.get(list_url(), query)
+
+    assert response.status_code == 400
+    assert response.json() == errors
