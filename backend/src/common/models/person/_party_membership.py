@@ -91,3 +91,6 @@ class PartyMembershipPeriod(TimeFrameModel):
     party = models.ForeignKey(
         "Party", on_delete=models.CASCADE, related_name="party_members"
     )
+
+    def _conflicts_with_own_frame(self, other: TimeFrameModel) -> bool:
+        return self.overlaps(other)
