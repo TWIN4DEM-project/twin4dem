@@ -6,7 +6,7 @@ from ._base import LCCModelSerializer
 
 
 class OfficeSpanSerializer(LCCModelSerializer):
-    """An office held by a person, on one timeline or on all of them (null)."""
+    """An office span, where the timeline "*" means all timelines."""
 
     timeline = serializers.SerializerMethodField()
 
@@ -14,9 +14,8 @@ class OfficeSpanSerializer(LCCModelSerializer):
         model = OfficeSpan
         fields = ["id", "timeline", "role", "is_head", "institution_id"]
 
-    def get_timeline(self, span: OfficeSpan) -> str | None:
-        timeline = next(iter(span.timelines.all()), None)
-        return timeline.label if timeline is not None else None
+    def get_timeline(self, span: dict) -> str:
+        return span["timeline"] if span["timeline"] is not None else "*"
 
 
 class OfficeHoldingListSerializer(LCCModelSerializer):

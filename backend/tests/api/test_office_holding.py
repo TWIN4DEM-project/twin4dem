@@ -24,7 +24,7 @@ def _assign_office(
     start: int | None = None,
     end: int | None = None,
     *,
-    timeline=None,
+    timelines=(),
     role: str | None = None,
     is_head: bool = False,
 ) -> OfficeSpan:
@@ -33,7 +33,7 @@ def _assign_office(
         office,
         _at(start),
         _at(end),
-        [timeline] if timeline else [],
+        timelines,
         institution=institution,
         role=role,
         is_head=is_head,
@@ -68,13 +68,13 @@ def court() -> Institution:
 
 @pytest.fixture
 def john() -> Person:
-    """A Testland citizen, without offices."""
+    """A person in Testland, with no offices yet."""
     return Person.objects.create(country_id=1, name="John Smith")
 
 
 @pytest.fixture
 def jane() -> Person:
-    """A Testland citizen, without offices."""
+    """A person in Testland, with no offices yet."""
     return Person.objects.create(country_id=1, name="Jane Doe")
 
 
@@ -114,7 +114,7 @@ def test_list_person_with_one_office(admin_client, john, government):
             "currentOffice": [
                 {
                     "id": office.id,
-                    "timeline": None,
+                    "timeline": "*",
                     "role": "prime minister",
                     "isHead": True,
                     "institutionId": government.id,
@@ -136,8 +136,10 @@ def test_list_two_people_ordered_by_id(admin_client, john, jane, government):
 def test_offices_on_two_timelines_one_entry_each(
     admin_client, john, government, parliament, default_timeline, alternate_timeline
 ):
-    on_default = _assign_office(john, government, 2020, timeline=default_timeline)
-    on_alternate = _assign_office(john, parliament, 2020, timeline=alternate_timeline)
+    on_default = _assign_office(john, government, 2020, timelines=[default_timeline])
+    on_alternate = _assign_office(
+        john, parliament, 2020, timelines=[alternate_timeline]
+    )
 
     assert _current_offices(admin_client) == [
         (on_default.id, "default"),
@@ -145,29 +147,46 @@ def test_offices_on_two_timelines_one_entry_each(
     ]
 
 
+def test_office_on_two_timelines_one_entry_per_timeline(
+    admin_client, john, government, default_timeline, alternate_timeline
+):
+    office = _assign_office(
+        john, government, timelines=[default_timeline, alternate_timeline]
+    )
+
+    assert _current_offices(admin_client) == [
+        (office.id, "default"),
+        (office.id, "alternate"),
+    ]
+
+
 def test_office_without_dates_is_current(admin_client, john, government):
     office = _assign_office(john, government)
 
-    assert _current_offices(admin_client) == [(office.id, None)]
+    assert _current_offices(admin_client) == [(office.id, "*")]
 
 
-def test_past_office_not_current(admin_client, john, government):
+def test_person_with_past_office_not_listed(admin_client, john, government):
     _assign_office(john, government, 2000, 2010)
 
-    assert _current_offices(admin_client) == []
+    response = admin_client.get(_list_url())
+
+    assert response.json() == []
 
 
-def test_future_office_not_current(admin_client, john, government):
+def test_person_with_future_office_not_listed(admin_client, john, government):
     _assign_office(john, government, 2999)
 
-    assert _current_offices(admin_client) == []
+    response = admin_client.get(_list_url())
+
+    assert response.json() == []
 
 
 def test_only_the_current_office_shown(admin_client, john, government, parliament):
     _assign_office(john, parliament, 2000, 2010)
     current = _assign_office(john, government, 2010)
 
-    assert _current_offices(admin_client) == [(current.id, None)]
+    assert _current_offices(admin_client) == [(current.id, "*")]
 
 
 def test_offices_in_all_three_branches(admin_client, government, parliament, court):
@@ -201,7 +220,7 @@ def test_list_queries_do_not_grow_with_people(
     one_person = _count_queries(admin_client)
     for person in (jane, Person.objects.create(country_id=1, name="Third")):
         _assign_office(person, government, 2000, 2005)
-        _assign_office(person, government, 2010, timeline=alternate_timeline)
+        _assign_office(person, government, 2010, timelines=[alternate_timeline])
 
     assert _count_queries(admin_client) == one_person
 
@@ -268,8 +287,8 @@ def test_list_filtered_by_institution_shows_its_current_holders(
 def test_list_filtered_by_institution_shows_only_its_offices(
     admin_client, john, government, parliament, default_timeline, alternate_timeline
 ):
-    _assign_office(john, government, timeline=default_timeline)
-    in_parliament = _assign_office(john, parliament, timeline=alternate_timeline)
+    _assign_office(john, government, timelines=[default_timeline])
+    in_parliament = _assign_office(john, parliament, timelines=[alternate_timeline])
 
     response = admin_client.get(_list_url(), {"institution": parliament.id})
 

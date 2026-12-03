@@ -1,10 +1,13 @@
-from django.db.models import Prefetch
+from itertools import groupby
+from operator import itemgetter
+
+from django.db.models import F, QuerySet
 from django.utils import timezone
 from rest_framework import permissions, routers, serializers, viewsets
 from rest_framework.response import Response
 
 from api.serializers import OfficeHoldingListSerializer
-from common.models import OfficeSpan, Person
+from common.models import OfficeSpan
 
 
 class OfficeHoldingFilter(serializers.Serializer):
@@ -18,43 +21,46 @@ class OfficeHoldingViewSet(viewsets.GenericViewSet):
     http_method_names = ["get"]
 
     def get_queryset(self):
-        people = Person.objects.order_by("id")
+        spans = OfficeSpan.objects.all()
         if not self.request.user.is_superuser:
-            people = people.filter(country__user_settings__user=self.request.user)
-        current_spans = OfficeSpan.objects.covering(timezone.now())
-        if self.action == "list":
-            filters = OfficeHoldingFilter(data=self.request.query_params)
-            filters.is_valid(raise_exception=True)
-            person = filters.validated_data.get("person")
-            institution = filters.validated_data.get("institution")
-            if person is not None:
-                people = people.filter(id=person)
-            if institution is not None:
-                # people who ever held an office there
-                people = people.filter(offices__spans__institution=institution)
-                current_spans = current_spans.filter(institution=institution)
-        return (
-            people.filter(offices__spans__isnull=False)
-            .distinct()
-            .prefetch_related(
-                Prefetch(
-                    "offices__spans",
-                    queryset=current_spans.prefetch_related("timelines"),
-                    to_attr="current_spans",
-                )
+            spans = spans.filter(
+                subject__person__country__user_settings__user=self.request.user
             )
+        if self.action == "list":
+            return self._list_queryset(spans)
+        return spans
+
+    def _list_queryset(self, spans: QuerySet) -> QuerySet:
+        filters = OfficeHoldingFilter(data=self.request.query_params)
+        filters.is_valid(raise_exception=True)
+        person = filters.validated_data.get("person")
+        institution = filters.validated_data.get("institution")
+        spans = spans.covering(timezone.now())
+        if person is not None:
+            spans = spans.filter(subject__person_id=person)
+        if institution is not None:
+            spans = spans.filter(institution_id=institution)
+        # groupby in list() needs the rows sorted by person
+        return spans.order_by("subject__person_id", "id", "timelines__id").values(
+            "id",
+            "role",
+            "is_head",
+            "institution_id",
+            person_id=F("subject__person_id"),
+            person_name=F("subject__person__name"),
+            timeline=F("timelines__label"),
         )
 
     def list(self, request, *args, **kwargs):
-        people = list(self.filter_queryset(self.get_queryset()))
-        for person in people:
-            spans = [
-                span for office in person.offices.all() for span in office.current_spans
-            ]
-            person.current_office = sorted(spans, key=lambda span: span.id)
-        if "institution" in request.query_params:
-            # only the people who hold an office there right now
-            people = [person for person in people if person.current_office]
+        rows = self.filter_queryset(self.get_queryset())
+        people = [
+            {
+                "id": person_id,
+                "name": (offices := list(group))[0]["person_name"],
+                "current_office": offices,
+            }
+            for person_id, group in groupby(rows, key=itemgetter("person_id"))
+        ]
         return Response(self.get_serializer(people, many=True).data)
 
 
