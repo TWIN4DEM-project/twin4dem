@@ -10,15 +10,15 @@ from common.models import Institution, OfficeHolding, OfficeSpan, Person
 pytestmark = pytest.mark.django_db
 
 
-def list_url() -> str:
+def _list_url() -> str:
     return reverse("office-holding-list")
 
 
-def at(year: int | None) -> datetime | None:
+def _at(year: int | None) -> datetime | None:
     return datetime(year, 1, 1, tzinfo=UTC) if year else None
 
 
-def hold(
+def _assign_office(
     person: Person,
     institution: Institution,
     start: int | None = None,
@@ -28,12 +28,11 @@ def hold(
     role: str | None = None,
     is_head: bool = False,
 ) -> OfficeSpan:
-    """A new office of `person` from `start` to `end` (years), as the model accepts it."""
     office = OfficeHolding.objects.create(person=person)
     return OfficeSpan.objects.occupy(
         office,
-        at(start),
-        at(end),
+        _at(start),
+        _at(end),
         [timeline] if timeline else [],
         institution=institution,
         role=role,
@@ -41,15 +40,14 @@ def hold(
     )
 
 
-def current_offices(client) -> list[tuple[int, str | None]]:
-    """The (id, timeline) of each current office of the only person listed."""
-    [person] = client.get(list_url()).json()
+def _current_offices(client) -> list[tuple[int, str | None]]:
+    [person] = client.get(_list_url()).json()
     return [(office["id"], office["timeline"]) for office in person["currentOffice"]]
 
 
-def count_queries(client) -> int:
+def _count_queries(client) -> int:
     with CaptureQueriesContext(connection) as queries:
-        client.get(list_url())
+        client.get(_list_url())
     return len(queries)
 
 
@@ -91,22 +89,22 @@ def user_cabinet(user_kind) -> Institution:
 
 
 def test_list_without_people_empty(admin_client):
-    response = admin_client.get(list_url())
+    response = admin_client.get(_list_url())
 
     assert response.status_code == 200
     assert response.json() == []
 
 
 def test_list_person_without_offices_not_listed(admin_client, john):
-    response = admin_client.get(list_url())
+    response = admin_client.get(_list_url())
 
     assert response.json() == []
 
 
 def test_list_person_with_one_office(admin_client, john, government):
-    office = hold(john, government, 2020, role="prime minister", is_head=True)
+    office = _assign_office(john, government, 2020, role="prime minister", is_head=True)
 
-    response = admin_client.get(list_url())
+    response = admin_client.get(_list_url())
 
     assert response.status_code == 200
     assert response.json() == [
@@ -127,10 +125,10 @@ def test_list_person_with_one_office(admin_client, john, government):
 
 
 def test_list_two_people_ordered_by_id(admin_client, john, jane, government):
-    hold(jane, government)
-    hold(john, government)
+    _assign_office(jane, government)
+    _assign_office(john, government)
 
-    response = admin_client.get(list_url())
+    response = admin_client.get(_list_url())
 
     assert [person["name"] for person in response.json()] == ["John Smith", "Jane Doe"]
 
@@ -138,45 +136,47 @@ def test_list_two_people_ordered_by_id(admin_client, john, jane, government):
 def test_offices_on_two_timelines_one_entry_each(
     admin_client, john, government, parliament, default_timeline, alternate_timeline
 ):
-    on_default = hold(john, government, 2020, timeline=default_timeline)
-    on_alternate = hold(john, parliament, 2020, timeline=alternate_timeline)
+    on_default = _assign_office(john, government, 2020, timeline=default_timeline)
+    on_alternate = _assign_office(john, parliament, 2020, timeline=alternate_timeline)
 
-    assert current_offices(admin_client) == [
+    assert _current_offices(admin_client) == [
         (on_default.id, "default"),
         (on_alternate.id, "alternate"),
     ]
 
 
 def test_office_without_dates_is_current(admin_client, john, government):
-    office = hold(john, government)
+    office = _assign_office(john, government)
 
-    assert current_offices(admin_client) == [(office.id, None)]
+    assert _current_offices(admin_client) == [(office.id, None)]
 
 
 def test_past_office_not_current(admin_client, john, government):
-    hold(john, government, 2000, 2010)
+    _assign_office(john, government, 2000, 2010)
 
-    assert current_offices(admin_client) == []
+    assert _current_offices(admin_client) == []
 
 
 def test_future_office_not_current(admin_client, john, government):
-    hold(john, government, 2999)
+    _assign_office(john, government, 2999)
 
-    assert current_offices(admin_client) == []
+    assert _current_offices(admin_client) == []
 
 
 def test_only_the_current_office_shown(admin_client, john, government, parliament):
-    hold(john, parliament, 2000, 2010)
-    current = hold(john, government, 2010)
+    _assign_office(john, parliament, 2000, 2010)
+    current = _assign_office(john, government, 2010)
 
-    assert current_offices(admin_client) == [(current.id, None)]
+    assert _current_offices(admin_client) == [(current.id, None)]
 
 
 def test_offices_in_all_three_branches(admin_client, government, parliament, court):
     for institution in (government, parliament, court):
-        hold(Person.objects.create(country_id=1, name=institution.label), institution)
+        _assign_office(
+            Person.objects.create(country_id=1, name=institution.label), institution
+        )
 
-    response = admin_client.get(list_url())
+    response = admin_client.get(_list_url())
 
     institutions = [
         person["currentOffice"][0]["institutionId"] for person in response.json()
@@ -185,10 +185,10 @@ def test_offices_in_all_three_branches(admin_client, government, parliament, cou
 
 
 def test_two_heads_of_one_cabinet_both_listed(admin_client, john, jane, government):
-    hold(john, government, is_head=True)
-    hold(jane, government, is_head=True)
+    _assign_office(john, government, is_head=True)
+    _assign_office(jane, government, is_head=True)
 
-    response = admin_client.get(list_url())
+    response = admin_client.get(_list_url())
 
     heads = [person["currentOffice"][0]["isHead"] for person in response.json()]
     assert heads == [True, True]
@@ -197,17 +197,17 @@ def test_two_heads_of_one_cabinet_both_listed(admin_client, john, jane, governme
 def test_list_queries_do_not_grow_with_people(
     admin_client, john, jane, government, alternate_timeline
 ):
-    hold(john, government)
-    one_person = count_queries(admin_client)
+    _assign_office(john, government)
+    one_person = _count_queries(admin_client)
     for person in (jane, Person.objects.create(country_id=1, name="Third")):
-        hold(person, government, 2000, 2005)
-        hold(person, government, 2010, timeline=alternate_timeline)
+        _assign_office(person, government, 2000, 2005)
+        _assign_office(person, government, 2010, timeline=alternate_timeline)
 
-    assert count_queries(admin_client) == one_person
+    assert _count_queries(admin_client) == one_person
 
 
 def test_list_anonymous_forbidden(client):
-    response = client.get(list_url())
+    response = client.get(_list_url())
 
     assert response.status_code == 403
 
@@ -215,10 +215,10 @@ def test_list_anonymous_forbidden(client):
 def test_list_shows_only_own_people(
     user_client, john, government, user_person, user_cabinet
 ):
-    hold(john, government)
-    hold(user_person, user_cabinet)
+    _assign_office(john, government)
+    _assign_office(user_person, user_cabinet)
 
-    response = user_client.get(list_url())
+    response = user_client.get(_list_url())
 
     assert response.status_code == 200
     assert [person["id"] for person in response.json()] == [user_person.id]
@@ -227,28 +227,28 @@ def test_list_shows_only_own_people(
 def test_superuser_lists_people_of_all_users(
     admin_client, john, government, user_person, user_cabinet
 ):
-    hold(john, government)
-    hold(user_person, user_cabinet)
+    _assign_office(john, government)
+    _assign_office(user_person, user_cabinet)
 
-    response = admin_client.get(list_url())
+    response = admin_client.get(_list_url())
 
     assert [person["id"] for person in response.json()] == [john.id, user_person.id]
 
 
 def test_list_filtered_by_person(admin_client, john, jane, government):
-    hold(john, government)
-    hold(jane, government)
+    _assign_office(john, government)
+    _assign_office(jane, government)
 
-    response = admin_client.get(list_url(), {"person": jane.id})
+    response = admin_client.get(_list_url(), {"person": jane.id})
 
     assert response.status_code == 200
     assert [person["id"] for person in response.json()] == [jane.id]
 
 
 def test_list_filtered_by_other_users_person_empty(user_client, john, government):
-    hold(john, government)
+    _assign_office(john, government)
 
-    response = user_client.get(list_url(), {"person": john.id})
+    response = user_client.get(_list_url(), {"person": john.id})
 
     assert response.json() == []
 
@@ -256,10 +256,10 @@ def test_list_filtered_by_other_users_person_empty(user_client, john, government
 def test_list_filtered_by_institution_shows_its_current_holders(
     admin_client, john, jane, government, parliament
 ):
-    hold(john, government)
-    hold(jane, parliament)
+    _assign_office(john, government)
+    _assign_office(jane, parliament)
 
-    response = admin_client.get(list_url(), {"institution": parliament.id})
+    response = admin_client.get(_list_url(), {"institution": parliament.id})
 
     assert response.status_code == 200
     assert [person["id"] for person in response.json()] == [jane.id]
@@ -268,10 +268,10 @@ def test_list_filtered_by_institution_shows_its_current_holders(
 def test_list_filtered_by_institution_shows_only_its_offices(
     admin_client, john, government, parliament, default_timeline, alternate_timeline
 ):
-    hold(john, government, timeline=default_timeline)
-    in_parliament = hold(john, parliament, timeline=alternate_timeline)
+    _assign_office(john, government, timeline=default_timeline)
+    in_parliament = _assign_office(john, parliament, timeline=alternate_timeline)
 
-    response = admin_client.get(list_url(), {"institution": parliament.id})
+    response = admin_client.get(_list_url(), {"institution": parliament.id})
 
     [person] = response.json()
     assert [office["id"] for office in person["currentOffice"]] == [in_parliament.id]
@@ -280,10 +280,10 @@ def test_list_filtered_by_institution_shows_only_its_offices(
 def test_list_filtered_by_institution_excludes_past_holders(
     admin_client, john, government, parliament
 ):
-    hold(john, parliament, 2000, 2010)
-    hold(john, government, 2010)
+    _assign_office(john, parliament, 2000, 2010)
+    _assign_office(john, government, 2010)
 
-    response = admin_client.get(list_url(), {"institution": parliament.id})
+    response = admin_client.get(_list_url(), {"institution": parliament.id})
 
     assert response.json() == []
 
@@ -296,7 +296,7 @@ def test_list_filtered_by_institution_excludes_past_holders(
     ],
 )
 def test_list_invalid_filter_400(admin_client, query, errors):
-    response = admin_client.get(list_url(), query)
+    response = admin_client.get(_list_url(), query)
 
     assert response.status_code == 400
     assert response.json() == errors
