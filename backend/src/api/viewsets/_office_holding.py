@@ -30,7 +30,7 @@ class OfficeHoldingViewSet(viewsets.GenericViewSet):
             if person is not None:
                 people = people.filter(id=person)
             if institution is not None:
-                # people who ever held an office there; list() drops the past ones
+                # people who ever held an office there
                 people = people.filter(offices__spans__institution=institution)
                 current_spans = current_spans.filter(institution=institution)
         return (

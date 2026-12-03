@@ -6,8 +6,7 @@ from ._base import LCCModelSerializer
 
 
 class OfficeSpanSerializer(LCCModelSerializer):
-    """An office held by a person, on one timeline or on all of them (null).
-    """
+    """An office held by a person, on one timeline or on all of them (null)."""
 
     timeline = serializers.SerializerMethodField()
 
@@ -21,8 +20,7 @@ class OfficeSpanSerializer(LCCModelSerializer):
 
 
 class OfficeHoldingListSerializer(LCCModelSerializer):
-    """A person with the offices they hold right now.
-    """
+    """A person with the offices they hold right now."""
 
     current_office = OfficeSpanSerializer(many=True, read_only=True)
 
