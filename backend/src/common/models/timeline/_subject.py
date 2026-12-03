@@ -1,9 +1,9 @@
 from datetime import datetime
-from functools import cached_property
 from typing import NamedTuple, Self
 
+from django.core.exceptions import FieldDoesNotExist
 from django.db import models
-from django.db.models import Q, OuterRef, Subquery, F, OrderBy, Window
+from django.db.models import Q, OuterRef, Subquery, F, OrderBy, Window, ForeignObjectRel
 from django.db.models.functions import RowNumber
 
 from ._timeline import VirtualTimeline
@@ -12,10 +12,7 @@ from ._timeline import VirtualTimeline
 class TimeFrameSubjectSiblings(NamedTuple):
     subject_type: type
     fields: tuple[str, ...]
-    values: tuple[object, ...]
-
-    def as_dict(self) -> dict:
-        return dict(zip(self.fields, self.values))
+    filter: Q
 
 
 class TimeFrameSubjectQuerySet(models.QuerySet):
@@ -132,23 +129,77 @@ class TimeFrameSubject(models.Model):
         """The subject's time frames, supplied by the concrete frame model."""
         raise NotImplementedError
 
-    @cached_property
+    def _sibling_values(self, path: str) -> tuple[list, bool]:
+        values = [self]
+        opts = self._meta
+        is_many = False
+        parts = path.split("__")
+
+        for idx, part in enumerate(parts):
+            field = None
+            attr_name = part
+
+            if opts is not None:
+                try:
+                    field = opts.get_field(part)
+                except FieldDoesNotExist:
+                    field = None
+
+            if isinstance(field, ForeignObjectRel):
+                # use accessor name on foreign keys
+                attr_name = field.get_accessor_name()
+
+            # Optimization: on the final hop of a ForeignKey/OneToOne, read `<fk>_id`
+            # instead of fetching the related model instance.
+            if (
+                idx == len(parts) - 1
+                and field is not None
+                and (field.many_to_one or field.one_to_one)
+                and not isinstance(field, ForeignObjectRel)
+            ):
+                attr_name = str(field.attname)
+
+            next_values = []
+            for item in values:
+                if item is None:
+                    continue
+                val = getattr(item, attr_name)
+                if isinstance(val, models.Manager):
+                    is_many = True
+                    next_values.extend(val.all())
+                elif val is not None:
+                    next_values.append(val)
+
+            # Deduplicate while preserving order if we fanned out
+            if is_many:
+                values = list(dict.fromkeys(next_values))
+            else:
+                values = next_values
+
+            opts = None
+            if field is not None and field.is_relation and field.related_model:
+                opts = field.related_model._meta
+
+        return values, is_many
+
+    @property
     def sibling_values(self) -> TimeFrameSubjectSiblings:
         """The values that determine which subjects conflict with this one."""
-        values = []
-        for name in self.sibling_fields:
-            id_name = f"{name}_id"
-            if hasattr(self, id_name):
-                values.append(getattr(self, id_name))
+        q = Q()
+        for path in self.sibling_fields:
+            values, is_many = self._sibling_values(path)
+            if is_many:
+                q &= Q(**{f"{path}__in": values})
             else:
-                values.append(getattr(self, name))
-        return TimeFrameSubjectSiblings(type(self), self.sibling_fields, tuple(values))
+                q &= Q(**{path: values[0] if values else None})
+
+        return TimeFrameSubjectSiblings(type(self), self.sibling_fields, filter=q)
 
     def siblings(self) -> models.QuerySet:
         """The subjects that may not be active at the same time as self."""
         if not self.sibling_fields:
             return type(self).objects.none()
-        siblings = type(self).objects.filter(**self.sibling_values.as_dict())
+        siblings = type(self).objects.filter(self.sibling_values.filter)
         return siblings.exclude(pk=self.pk) if self.pk is not None else siblings
 
     def time_frame_label(self) -> str:

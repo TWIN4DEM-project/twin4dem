@@ -1,43 +1,175 @@
 import pytest
-from django.db import transaction
+from django.core.exceptions import ValidationError
 
-from common.models import PartyLeadership, Person, PartyLeadershipStint
+from common.models import PartyLeadership, Person
 
 pytestmark = pytest.mark.django_db
 
 
-def test_party_leadership_create_object(test_person, majority_party):
-    sut = PartyLeadership.objects.create(person=test_person, party=majority_party)
-    sut.stints.occupy(sut)
+def test_party_leadership_stores_party_on_stint(party_leader, majority_party):
+    stint = party_leader.stints.occupy(party_leader, party=majority_party)
 
-    assert sut is not None
-    assert sut.stints.count() == 1
-    assert sut.party == majority_party
-    assert sut.stints.get().subject == sut
+    assert party_leader.stints.count() == 1
+    assert list(party_leader.time_frames.all()) == [stint]
+    assert stint.subject == party_leader
+    assert stint.party == majority_party
+    assert party_leader.person.leadership_stints.get() == stint
+    assert majority_party.leader_stints.get() == stint
 
 
-def test_person_allows_accessing_own_time_frames(
+def test_person_sees_only_own_leadership_stints(
     test_person,
     test_country,
     majority_party,
     opposition_party,
     default_timeline,
     alternate_timeline,
+    party_leader,
 ):
-    with transaction.atomic():
-        other = Person.objects.create(name="other", country=test_country)
-        other_leader = PartyLeadership.objects.create(
-            person=other, party=opposition_party
-        )
-        other_leader.stints.occupy(other_leader)
-        items = [
-            PartyLeadership(person=test_person, party=party)
-            for party in [majority_party, opposition_party]
-        ]
-        PartyLeadership.objects.bulk_create(items)
-        for item in items:
-            for timeline in (default_timeline, alternate_timeline):
-                PartyLeadershipStint.objects.occupy(subject=item, timelines=[timeline])
+    other = Person.objects.create(name="other", country=test_country)
+    other_leader = PartyLeadership.objects.create(person=other)
+    other_leader.stints.occupy(
+        other_leader, timelines=[default_timeline], party=opposition_party
+    )
+    party_leader.stints.occupy(
+        party_leader, timelines=[default_timeline], party=majority_party
+    )
+    party_leader.stints.occupy(
+        party_leader, timelines=[alternate_timeline], party=opposition_party
+    )
 
     stints = list(test_person.leadership_stints.all())
-    assert len(stints) == 4
+
+    assert len(stints) == 2
+    assert {stint.party for stint in stints} == {majority_party, opposition_party}
+    assert all(stint.subject.person == test_person for stint in stints)
+
+
+def test_person_cannot_lead_two_parties_simultaneously(
+    party_leader,
+    majority_party,
+    opposition_party,
+    default_timeline,
+    dt,
+):
+    party_leader.stints.occupy(
+        party_leader,
+        valid_from=dt(2000),
+        valid_to=dt(2010),
+        timelines=[default_timeline],
+        party=majority_party,
+    )
+
+    with pytest.raises(ValidationError) as err_proxy:
+        party_leader.stints.occupy(
+            party_leader,
+            valid_from=dt(2009),
+            valid_to=dt(2011),
+            timelines=[default_timeline],
+            party=opposition_party,
+        )
+
+    assert err_proxy.value.message_dict == {
+        "__all__": [
+            "'a test name' leader already occupies the time frame "
+            "[2000-01-01 00:00:00+00:00, 2010-01-01 00:00:00+00:00) "
+            "on timeline 'default'."
+        ]
+    }
+
+
+def test_person_can_switch_parties_sequentially(
+    party_leader,
+    test_person,
+    majority_party,
+    opposition_party,
+    default_timeline,
+    dt,
+):
+    first = party_leader.stints.occupy(
+        party_leader,
+        valid_from=dt(2000),
+        valid_to=dt(2010),
+        timelines=[default_timeline],
+        party=majority_party,
+    )
+    second = party_leader.stints.occupy(
+        party_leader,
+        valid_from=dt(2010),
+        valid_to=dt(2020),
+        timelines=[default_timeline],
+        party=opposition_party,
+    )
+
+    assert first.valid_to == second.valid_from
+    assert first.party == majority_party
+    assert second.party == opposition_party
+
+
+def test_person_can_switch_parties_sequentially_on_all_timelines(
+    party_leader, majority_party, opposition_party, dt
+):
+    first = party_leader.stints.occupy(
+        party_leader, valid_from=dt(2000), valid_to=dt(2010), party=majority_party
+    )
+    second = party_leader.stints.occupy(
+        party_leader, valid_from=dt(2010), valid_to=dt(2020), party=opposition_party
+    )
+
+    assert list(party_leader.stints.order_by("valid_from")) == [first, second]
+
+
+def test_person_can_lead_two_parties_on_different_timelines(
+    party_leader,
+    majority_party,
+    opposition_party,
+    default_timeline,
+    alternate_timeline,
+):
+    default_stint = party_leader.stints.occupy(
+        party_leader, timelines=[default_timeline], party=majority_party
+    )
+    alternate_stint = party_leader.stints.occupy(
+        party_leader, timelines=[alternate_timeline], party=opposition_party
+    )
+
+    assert set(party_leader.stints.all()) == {default_stint, alternate_stint}
+
+
+def test_two_people_can_lead_simultaneously(
+    test_country, party_leader, majority_party, opposition_party, default_timeline
+):
+    other = Person.objects.create(name="other", country=test_country)
+    other_leader = PartyLeadership.objects.create(person=other)
+    party_leader.stints.occupy(
+        party_leader, timelines=[default_timeline], party=majority_party
+    )
+    other_leader.stints.occupy(
+        other_leader, timelines=[default_timeline], party=opposition_party
+    )
+
+    assert party_leader.stints.count() == 1
+    assert other_leader.stints.count() == 1
+
+
+def test_two_people_can_lead_the_same_party_simultaneously(
+    test_country, party_leader, majority_party, default_timeline
+):
+    other = Person.objects.create(name="other", country=test_country)
+    other_leader = PartyLeadership.objects.create(person=other)
+    party_leader.stints.occupy(
+        party_leader, timelines=[default_timeline], party=majority_party
+    )
+    other_leader.stints.occupy(
+        other_leader, timelines=[default_timeline], party=majority_party
+    )
+
+    assert party_leader.stints.count() == 1
+    assert other_leader.stints.count() == 1
+
+
+def test_party_leadership_stint_requires_a_party(party_leader):
+    with pytest.raises(ValidationError) as err_proxy:
+        party_leader.stints.occupy(party_leader)
+
+    assert err_proxy.value.message_dict == {"party": ["This field cannot be null."]}

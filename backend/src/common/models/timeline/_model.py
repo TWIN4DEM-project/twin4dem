@@ -119,7 +119,8 @@ class TimeFrameModel(models.Model):
     def validate_time_frame(self) -> None:
         """Validate this frame of its subject on its timelines.
 
-        A subject occupies at most one time frame per timeline. Its siblings
+        By default a subject occupies at most one time frame per timeline;
+        subclasses may relax this in ``_conflicts_with_own_frame``. Its siblings
         may not be active at the same time on the same timeline. A sibling
         without time frames is active at all times on all timelines.
         """
@@ -155,20 +156,26 @@ class TimeFrameModel(models.Model):
             result[timeline.pk] = timeline.label
         return result
 
+    def _conflicts_with_own_frame(self, other: "TimeFrameModel") -> bool:
+        return self.shares_timeline_with(other)
+
+    def _own_frame_conflict_message(
+        self, other: "TimeFrameModel", labels: dict[int, str]
+    ) -> str:
+        return "{} already occupies the time frame {} on {}.".format(
+            self.subject.time_frame_label(),
+            other.format_interval(),
+            self.format_timelines(other, labels),
+        )
+
     def _validate_subject_time_frames(
         self, errors: list[Any], frames: list[Any], labels: dict[int, str]
     ):
-        err_template = "{} already occupies the time frame {} on {}."
-        for frame in frames:
-            if not self.shares_timeline_with(frame):
-                continue
-            errors.append(
-                err_template.format(
-                    self.subject.time_frame_label(),
-                    frame.format_interval(),
-                    self.format_timelines(frame, labels),
-                )
-            )
+        errors.extend(
+            self._own_frame_conflict_message(frame, labels)
+            for frame in frames
+            if self._conflicts_with_own_frame(frame)
+        )
 
     def _validate_sibling_time_frames(
         self, errors: list[Any], frames: list[Any], labels: dict[int, str]

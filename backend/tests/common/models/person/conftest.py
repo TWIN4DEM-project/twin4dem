@@ -5,6 +5,7 @@ from django.db import transaction
 from common.models import (
     Institution,
     Party,
+    PartyLeadership,
     PartyMembership,
     PartyPosition,
     PartyPositionType,
@@ -69,3 +70,8 @@ def party(django_db_setup, majority_party, opposition_party, request, test_count
 @pytest.fixture
 def party_member(test_person):
     return PartyMembership.objects.create(person=test_person)
+
+
+@pytest.fixture
+def party_leader(test_person) -> PartyLeadership:
+    return PartyLeadership.objects.create(person=test_person)
