@@ -173,8 +173,8 @@ def psd() -> Party:
 
 
 @pytest.fixture
-def user_party(userland) -> Party:
-    return Party.objects.create(country=userland, label="Userland party")
+def user_party(test_user_country) -> Party:
+    return Party.objects.create(country=test_user_country, label="Userland party")
 
 
 # AC2: list, get and head
@@ -311,10 +311,10 @@ def test_list_filtered_by_active_position_skips_parties_without_one(
 
 
 def test_list_filtered_by_country_and_active_position(
-    admin_client, user_party, userland
+    admin_client, user_party, test_user_country
 ):
     response = admin_client.get(
-        list_url(), {"country": userland.id, "activePosition": "majority"}
+        list_url(), {"country": test_user_country.id, "activePosition": "majority"}
     )
 
     assert response.status_code == 200
@@ -564,8 +564,10 @@ def test_create_duplicate_label_400(admin_client, majority_party):
     assert Party.objects.filter(label="majority").count() == 1
 
 
-def test_create_same_label_in_other_country_success(admin_client, userland):
-    response = post(admin_client, {"country": userland.id, "label": "majority"})
+def test_create_same_label_in_other_country_success(admin_client, test_user_country):
+    response = post(
+        admin_client, {"country": test_user_country.id, "label": "majority"}
+    )
 
     assert response.status_code == 201
     assert Party.objects.filter(label="majority").count() == 2
@@ -756,9 +758,13 @@ def test_update_without_data_400(admin_client, majority_party):
     }
 
 
-def test_update_move_to_other_country_400(admin_client, majority_party, userland):
+def test_update_move_to_other_country_400(
+    admin_client, majority_party, test_user_country
+):
     response = put(
-        admin_client, majority_party.id, {"country": userland.id, "label": "majority"}
+        admin_client,
+        majority_party.id,
+        {"country": test_user_country.id, "label": "majority"},
     )
 
     assert response.status_code == 400
@@ -911,8 +917,8 @@ def test_get_by_id_without_permissions_success(user_client, user_party, method):
     assert response.status_code == 200
 
 
-def test_create_without_permissions_forbidden(user_client, userland):
-    response = post(user_client, {"country": userland.id, "label": "PNL"})
+def test_create_without_permissions_forbidden(user_client, test_user_country):
+    response = post(user_client, {"country": test_user_country.id, "label": "PNL"})
 
     assert response.status_code == 403
     assert response.json() == {"detail": str(PermissionDenied.default_detail)}
@@ -939,11 +945,11 @@ def test_delete_without_permissions_forbidden(user_client, user_party):
 
 
 @pytest.mark.parametrize("user_client", [["add_party"]], indirect=True)
-def test_create_with_add_permission_success(user_client, userland):
-    response = post(user_client, {"country": userland.id, "label": "PNL"})
+def test_create_with_add_permission_success(user_client, test_user_country):
+    response = post(user_client, {"country": test_user_country.id, "label": "PNL"})
 
     assert response.status_code == 201
-    assert userland.parties.get().label == "PNL"
+    assert test_user_country.parties.get().label == "PNL"
 
 
 @pytest.mark.parametrize("user_client", [["add_party"]], indirect=True)
@@ -967,10 +973,11 @@ def test_create_in_other_users_country_400(user_client):
     indirect=["user_client"],
 )
 def test_create_with_positions_requires_both_add_permissions(
-    user_client, userland, positions, status
+    user_client, test_user_country, positions, status
 ):
     response = post(
-        user_client, {"country": userland.id, "label": "PNL", "positions": positions}
+        user_client,
+        {"country": test_user_country.id, "label": "PNL", "positions": positions},
     )
 
     assert response.status_code == status
@@ -980,11 +987,15 @@ def test_create_with_positions_requires_both_add_permissions(
 
 @pytest.mark.parametrize("user_client", [["add_party"]], indirect=True)
 def test_create_with_positions_without_add_partyposition_forbidden(
-    user_client, userland
+    user_client, test_user_country
 ):
     response = post(
         user_client,
-        {"country": userland.id, "label": "PNL", "positions": [position_body()]},
+        {
+            "country": test_user_country.id,
+            "label": "PNL",
+            "positions": [position_body()],
+        },
     )
 
     assert response.status_code == 403
@@ -998,12 +1009,12 @@ def test_create_with_positions_without_add_partyposition_forbidden(
     "user_client", [["add_party", "add_partyposition"]], indirect=True
 )
 def test_create_with_position_in_other_users_chamber_400(
-    user_client, userland, parliament
+    user_client, test_user_country, parliament
 ):
     response = post(
         user_client,
         {
-            "country": userland.id,
+            "country": test_user_country.id,
             "label": "PNL",
             "positions": [position_body(chamber=parliament.id)],
         },
@@ -1056,9 +1067,9 @@ def test_other_users_party_404(user_client, majority_party, method):
 
 
 @pytest.mark.parametrize("user_client", [["change_party"]], indirect=True)
-def test_update_other_users_party_404(user_client, majority_party, userland):
+def test_update_other_users_party_404(user_client, majority_party, test_user_country):
     # whatever the body names as country, the party itself is out of reach
-    for country in (1, userland.id):
+    for country in (1, test_user_country.id):
         response = put(
             user_client, majority_party.id, {"country": country, "label": "PSD"}
         )
@@ -1082,11 +1093,11 @@ def test_superuser_gets_other_users_party(admin_client, user_party, method):
     assert response.status_code == 200
 
 
-def test_superuser_creates_in_other_users_country(admin_client, userland):
-    response = post(admin_client, {"country": userland.id, "label": "PNL"})
+def test_superuser_creates_in_other_users_country(admin_client, test_user_country):
+    response = post(admin_client, {"country": test_user_country.id, "label": "PNL"})
 
     assert response.status_code == 201
-    assert userland.parties.get().label == "PNL"
+    assert test_user_country.parties.get().label == "PNL"
 
 
 def test_superuser_updates_other_users_party(admin_client, user_party):

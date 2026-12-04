@@ -160,14 +160,14 @@ def user_timeline(test_user_settings) -> VirtualTimeline:
 
 
 @pytest.fixture
-def user_party(userland) -> Party:
-    return Party.objects.create(country=userland, label="Userland party")
+def user_party(test_user_country) -> Party:
+    return Party.objects.create(country=test_user_country, label="Userland party")
 
 
 @pytest.fixture
-def user_chamber(userland) -> Institution:
+def user_chamber(test_user_country) -> Institution:
     kind = InstitutionKind.objects.create(
-        country=userland,
+        country=test_user_country,
         branch=InstitutionBranch.LEGISLATIVE,
         institution_name="parliament",
     )

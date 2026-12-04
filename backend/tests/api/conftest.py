@@ -27,14 +27,14 @@ def user_client(request, client, test_user):
 
 
 @pytest.fixture
-def userland(test_user_settings) -> Country:
+def test_user_country(test_user_settings) -> Country:
     return Country.objects.create(user_settings=test_user_settings, name="Userland")
 
 
 @pytest.fixture
-def user_kind(userland) -> InstitutionKind:
+def user_kind(test_user_country) -> InstitutionKind:
     return InstitutionKind.objects.create(
-        country=userland,
+        country=test_user_country,
         branch=InstitutionBranch.EXECUTIVE,
         institution_name="cabinet",
     )

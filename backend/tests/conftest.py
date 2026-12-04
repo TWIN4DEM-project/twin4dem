@@ -6,7 +6,7 @@ from typing import Callable
 
 import pytest
 from django.core.management import call_command
-from common.models import Simulation, SimulationInstitution, InstitutionBranch
+from common.models import Simulation, SimulationInstitution, InstitutionBranch, Country
 from common.models import (
     SubmodelType,
     UserSettings,
@@ -91,6 +91,11 @@ def test_user(django_user_model):
 @pytest.fixture
 def test_user_settings(test_user):
     return UserSettings.objects.get(user=test_user)
+
+
+@pytest.fixture
+def default_country(django_db_setup):
+    return Country.objects.get(pk=1)
 
 
 @pytest.fixture
