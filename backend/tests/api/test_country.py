@@ -133,22 +133,22 @@ def test_list_anonymous_forbidden_message(client):
     assert response.json() == NOT_AUTHENTICATED
 
 
-def test_list_without_permissions_shows_own_countries(user_client, userland):
+def test_list_without_permissions_shows_own_countries(user_client, test_user_country):
     response = user_client.get(COUNTRIES)
 
     assert response.status_code == 200
     assert response.json() == [
         {
-            "id": userland.id,
+            "id": test_user_country.id,
             "name": "Userland",
-            "userSettings": userland.user_settings_id,
+            "userSettings": test_user_country.user_settings_id,
         }
     ]
 
 
 @pytest.mark.parametrize("method", ["get", "head"])
-def test_get_by_id_without_permissions_success(user_client, userland, method):
-    response = getattr(user_client, method)(country_url(userland))
+def test_get_by_id_without_permissions_success(user_client, test_user_country, method):
+    response = getattr(user_client, method)(country_url(test_user_country))
 
     assert response.status_code == 200
 
@@ -164,10 +164,10 @@ def test_create_without_permissions_forbidden(user_client, test_user_settings):
     assert response.json() == NOT_PERMITTED
 
 
-def test_update_without_permissions_forbidden(user_client, userland):
+def test_update_without_permissions_forbidden(user_client, test_user_country):
     response = user_client.put(
-        country_url(userland),
-        {"name": "Renamed", "userSettings": userland.user_settings_id},
+        country_url(test_user_country),
+        {"name": "Renamed", "userSettings": test_user_country.user_settings_id},
         content_type=JSON,
     )
 
@@ -175,12 +175,12 @@ def test_update_without_permissions_forbidden(user_client, userland):
     assert response.json() == NOT_PERMITTED
 
 
-def test_delete_without_permissions_forbidden(user_client, userland):
-    response = user_client.delete(country_url(userland))
+def test_delete_without_permissions_forbidden(user_client, test_user_country):
+    response = user_client.delete(country_url(test_user_country))
 
     assert response.status_code == 403
     assert response.json() == NOT_PERMITTED
-    assert Country.objects.filter(pk=userland.pk).exists()
+    assert Country.objects.filter(pk=test_user_country.pk).exists()
 
 
 @pytest.mark.parametrize("user_client", [["add_country"]], indirect=True)
@@ -195,17 +195,17 @@ def test_create_with_add_permission_success(user_client, test_user_settings):
 
 
 @pytest.mark.parametrize("user_client", [["add_country"]], indirect=True)
-def test_delete_with_only_add_permission_forbidden(user_client, userland):
-    response = user_client.delete(country_url(userland))
+def test_delete_with_only_add_permission_forbidden(user_client, test_user_country):
+    response = user_client.delete(country_url(test_user_country))
 
     assert response.status_code == 403
 
 
 @pytest.mark.parametrize("user_client", [["change_country"]], indirect=True)
-def test_update_with_change_permission_success(user_client, userland):
+def test_update_with_change_permission_success(user_client, test_user_country):
     response = user_client.put(
-        country_url(userland),
-        {"name": "Renamed", "userSettings": userland.user_settings_id},
+        country_url(test_user_country),
+        {"name": "Renamed", "userSettings": test_user_country.user_settings_id},
         content_type=JSON,
     )
 
@@ -214,8 +214,8 @@ def test_update_with_change_permission_success(user_client, userland):
 
 
 @pytest.mark.parametrize("user_client", [["delete_country"]], indirect=True)
-def test_delete_with_delete_permission_success(user_client, userland):
-    response = user_client.delete(country_url(userland))
+def test_delete_with_delete_permission_success(user_client, test_user_country):
+    response = user_client.delete(country_url(test_user_country))
 
     assert response.status_code == 204
 
@@ -229,23 +229,23 @@ def test_other_users_country_404(user_client, method):
     assert Country.objects.get(pk=1).name == "Testland"
 
 
-def test_superuser_lists_countries_of_all_users(admin_client, userland):
+def test_superuser_lists_countries_of_all_users(admin_client, test_user_country):
     response = admin_client.get(COUNTRIES)
 
     assert response.status_code == 200
     assert response.json() == [
         {"id": 1, "name": "Testland", "userSettings": 1},
         {
-            "id": userland.id,
+            "id": test_user_country.id,
             "name": "Userland",
-            "userSettings": userland.user_settings_id,
+            "userSettings": test_user_country.user_settings_id,
         },
     ]
 
 
 @pytest.mark.parametrize("method", ["get", "head"])
-def test_superuser_gets_other_users_country(admin_client, userland, method):
-    response = getattr(admin_client, method)(country_url(userland))
+def test_superuser_gets_other_users_country(admin_client, test_user_country, method):
+    response = getattr(admin_client, method)(country_url(test_user_country))
 
     assert response.status_code == 200
 
@@ -262,28 +262,30 @@ def test_superuser_creates_in_other_users_settings(admin_client, test_user_setti
     assert country.user_settings_id == test_user_settings.id
 
 
-def test_superuser_updates_other_users_country(admin_client, userland):
+def test_superuser_updates_other_users_country(admin_client, test_user_country):
     response = admin_client.put(
-        country_url(userland),
-        {"name": "Renamed", "userSettings": userland.user_settings_id},
+        country_url(test_user_country),
+        {"name": "Renamed", "userSettings": test_user_country.user_settings_id},
         content_type=JSON,
     )
 
     assert response.status_code == 200
-    assert Country.objects.get(pk=userland.pk).name == "Renamed"
+    assert Country.objects.get(pk=test_user_country.pk).name == "Renamed"
 
 
-def test_superuser_deletes_other_users_country(admin_client, userland):
-    response = admin_client.delete(country_url(userland))
+def test_superuser_deletes_other_users_country(admin_client, test_user_country):
+    response = admin_client.delete(country_url(test_user_country))
 
     assert response.status_code == 204
-    assert not Country.objects.filter(pk=userland.pk).exists()
+    assert not Country.objects.filter(pk=test_user_country.pk).exists()
 
 
-def test_superuser_cannot_move_country_to_other_users_settings(admin_client, userland):
+def test_superuser_cannot_move_country_to_other_users_settings(
+    admin_client, test_user_country
+):
     response = admin_client.put(
         TESTLAND,
-        {"name": "Testland", "userSettings": userland.user_settings_id},
+        {"name": "Testland", "userSettings": test_user_country.user_settings_id},
         content_type=JSON,
     )
 

@@ -260,8 +260,10 @@ def test_get_by_id_without_permissions_success(user_client, user_kind, method):
     assert response.status_code == 200
 
 
-def test_create_without_permissions_forbidden(user_client, userland):
-    response = user_client.post(KINDS, senate_body(userland.id), content_type=JSON)
+def test_create_without_permissions_forbidden(user_client, test_user_country):
+    response = user_client.post(
+        KINDS, senate_body(test_user_country.id), content_type=JSON
+    )
 
     assert response.status_code == 403
     assert response.json() == NOT_PERMITTED
@@ -287,8 +289,10 @@ def test_delete_without_permissions_forbidden(user_client, user_kind):
 
 
 @pytest.mark.parametrize("user_client", [["add_institutionkind"]], indirect=True)
-def test_create_with_add_permission_success(user_client, userland):
-    response = user_client.post(KINDS, senate_body(userland.id), content_type=JSON)
+def test_create_with_add_permission_success(user_client, test_user_country):
+    response = user_client.post(
+        KINDS, senate_body(test_user_country.id), content_type=JSON
+    )
 
     assert response.status_code == 201
 
@@ -331,10 +335,12 @@ def test_delete_with_delete_permission_success(user_client, user_kind):
     indirect=["user_client"],
 )
 def test_create_with_institutions_requires_both_add_permissions(
-    user_client, userland, institutions, status
+    user_client, test_user_country, institutions, status
 ):
     response = user_client.post(
-        KINDS, senate_body(userland.id, institutions=institutions), content_type=JSON
+        KINDS,
+        senate_body(test_user_country.id, institutions=institutions),
+        content_type=JSON,
     )
 
     assert response.status_code == status
@@ -344,11 +350,11 @@ def test_create_with_institutions_requires_both_add_permissions(
 
 @pytest.mark.parametrize("user_client", [["add_institutionkind"]], indirect=True)
 def test_create_with_institutions_without_add_institution_forbidden(
-    user_client, userland
+    user_client, test_user_country
 ):
     response = user_client.post(
         KINDS,
-        senate_body(userland.id, institutions=[institution("Senate")]),
+        senate_body(test_user_country.id, institutions=[institution("Senate")]),
         content_type=JSON,
     )
 
@@ -385,11 +391,13 @@ def test_create_in_other_users_country_400(user_client):
 @pytest.mark.parametrize(
     "user_client", [["add_institutionkind", "add_institution"]], indirect=True
 )
-def test_create_on_other_users_timeline_400(user_client, userland):
+def test_create_on_other_users_timeline_400(user_client, test_user_country):
     senate = institution("Senate", {"timelines": [1]})
 
     response = user_client.post(
-        KINDS, senate_body(userland.id, institutions=[senate]), content_type=JSON
+        KINDS,
+        senate_body(test_user_country.id, institutions=[senate]),
+        content_type=JSON,
     )
 
     assert response.status_code == 400
@@ -424,12 +432,14 @@ def test_superuser_gets_other_users_kind(admin_client, user_kind, method):
     assert response.status_code == 200
 
 
-def test_superuser_creates_in_other_users_country(admin_client, userland):
-    response = admin_client.post(KINDS, senate_body(userland.id), content_type=JSON)
+def test_superuser_creates_in_other_users_country(admin_client, test_user_country):
+    response = admin_client.post(
+        KINDS, senate_body(test_user_country.id), content_type=JSON
+    )
 
     assert response.status_code == 201
     kind = InstitutionKind.objects.get(institution_name="senate")
-    assert kind.country_id == userland.id
+    assert kind.country_id == test_user_country.id
 
 
 def test_superuser_updates_other_users_kind(admin_client, user_kind):
@@ -461,9 +471,9 @@ def test_create_duplicate_name_400(admin_client):
     }
 
 
-def test_create_same_name_in_other_country_success(admin_client, userland):
+def test_create_same_name_in_other_country_success(admin_client, test_user_country):
     response = admin_client.post(
-        KINDS, government_body(country=userland.id), content_type=JSON
+        KINDS, government_body(country=test_user_country.id), content_type=JSON
     )
 
     assert response.status_code == 201
@@ -760,9 +770,9 @@ def test_update_branch_400(admin_client):
     assert InstitutionKind.objects.get(pk=1).branch == "executive"
 
 
-def test_update_move_to_other_country_400(admin_client, userland):
+def test_update_move_to_other_country_400(admin_client, test_user_country):
     response = admin_client.put(
-        GOVERNMENT, government_body(country=userland.id), content_type=JSON
+        GOVERNMENT, government_body(country=test_user_country.id), content_type=JSON
     )
 
     assert response.status_code == 400
