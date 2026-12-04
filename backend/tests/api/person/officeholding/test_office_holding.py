@@ -237,10 +237,10 @@ def test_list_queries_do_not_grow_with_people(
     assert _count_queries(admin_client, _list_url()) == one_person
 
 
-def test_list_anonymous_forbidden(client):
+def test_list_anonymous_unauthorized(client):
     response = client.get(_list_url())
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def test_list_shows_only_own_people(
@@ -418,7 +418,8 @@ def test_get_person_without_offices_404(admin_client, test_person_one):
 
 @pytest.mark.parametrize("method", ["get", "head"])
 def test_get_unknown_person_404(admin_client, method):
-    response = getattr(admin_client, method)(_detail_url(0))
+    send_request = getattr(admin_client, method)
+    response = send_request(_detail_url(0))
 
     assert response.status_code == 404
 
@@ -451,12 +452,13 @@ def test_get_queries_do_not_grow_with_offices(
 
 
 @pytest.mark.parametrize("method", ["get", "head"])
-def test_get_anonymous_forbidden(client, test_person_one, government, method):
+def test_get_anonymous_unauthorized(client, test_person_one, government, method):
     _assign_office(test_person_one, government)
 
-    response = getattr(client, method)(_detail_url(test_person_one.id))
+    send_request = getattr(client, method)
+    response = send_request(_detail_url(test_person_one.id))
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def test_get_own_person(user_client, user_person, user_cabinet):
@@ -469,12 +471,15 @@ def test_get_own_person(user_client, user_person, user_cabinet):
 
 
 @pytest.mark.parametrize("method", ["get", "head"])
-def test_get_other_users_person_404(user_client, test_person_one, government, method):
+def test_get_other_users_person_forbidden(
+    user_client, test_person_one, government, method
+):
     _assign_office(test_person_one, government)
 
-    response = getattr(user_client, method)(_detail_url(test_person_one.id))
+    send_request = getattr(user_client, method)
+    response = send_request(_detail_url(test_person_one.id))
 
-    assert response.status_code == 404
+    assert response.status_code == 403
 
 
 def test_superuser_gets_other_users_person(admin_client, user_person, user_cabinet):

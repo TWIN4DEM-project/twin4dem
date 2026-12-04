@@ -4,7 +4,7 @@ from operator import itemgetter
 from django.db.models import F, QuerySet
 from django.utils import timezone
 from rest_framework import permissions, routers, serializers, viewsets
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
 from api.serializers import OfficeHoldingListSerializer, OfficeHoldingSerializer
@@ -25,6 +25,9 @@ class OfficeHoldingViewSet(viewsets.GenericViewSet):
         if self.action == "list":
             return OfficeHoldingListSerializer
         return super().get_serializer_class()
+
+    def get_authenticate_header(self, request):
+        return "Session"
 
     def get_queryset(self):
         spans = OfficeSpan.objects.all()
@@ -74,9 +77,11 @@ class OfficeHoldingViewSet(viewsets.GenericViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         people = self._people_with_offices()
-        if not people:
-            raise NotFound()
-        return Response(self.get_serializer(people, many=True).data)
+        if people:
+            return Response(self.get_serializer(people, many=True).data)
+        if OfficeSpan.objects.filter(subject__person_id=kwargs["pk"]).exists():
+            raise PermissionDenied()
+        raise NotFound()
 
     def _people_with_offices(self):
         rows = self.filter_queryset(self.get_queryset())
