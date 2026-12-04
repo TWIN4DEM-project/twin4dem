@@ -96,7 +96,9 @@ def test_get_shows_only_the_requested_person(
 
 @pytest.mark.parametrize("method", ["get", "head"])
 def test_get_unknown_person_404(admin_client, method):
-    response = getattr(admin_client, method)(_detail_url(0))
+    make_request = getattr(admin_client, method)
+
+    response = make_request(_detail_url(0))
 
     assert response.status_code == 404
 
