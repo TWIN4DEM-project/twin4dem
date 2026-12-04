@@ -3,6 +3,12 @@ from rest_framework import serializers
 from common.models import PartyLeadershipStint, Person
 
 from ._base import LCCModelSerializer
+from ._institution import AllowedTimelineField
+from ._party_position import AllowedPartyField
+from ._timeline import (
+    validate_current_settings_timeline,
+    validate_time_frame_interval,
+)
 
 
 class PartyLeadershipStintSerializer(LCCModelSerializer):
@@ -45,3 +51,30 @@ class PartyLeadershipDetailSerializer(PartyLeadershipListSerializer):
 
     class Meta(PartyLeadershipListSerializer.Meta):
         fields = ["id", "name", "leader_of"]
+
+
+class PartyLeadershipStintCreateSerializer(LCCModelSerializer):
+    """A leadership stint to add to a person.
+
+    ``timelineIds`` left out or ``null`` applies the stint to all timelines.
+    The validated data are the keyword arguments of the time frame query set's
+    ``occupy``, which validates and saves the stint.
+    """
+
+    party_id = AllowedPartyField(source="party")
+    timeline_ids = serializers.ListField(
+        child=AllowedTimelineField(),
+        allow_null=True,
+        required=False,
+        source="timelines",
+    )
+
+    class Meta:
+        model = PartyLeadershipStint
+        fields = ["party_id", "timeline_ids", "valid_from", "valid_to"]
+
+    def validate(self, attrs):
+        attrs["timelines"] = attrs.get("timelines") or []
+        validate_time_frame_interval(attrs.get("valid_from"), attrs.get("valid_to"))
+        validate_current_settings_timeline(self.context["request"], attrs["timelines"])
+        return attrs

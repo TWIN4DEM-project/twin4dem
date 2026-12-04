@@ -1,0 +1,227 @@
+from collections.abc import Callable
+from django.http import HttpResponse
+from django.urls import reverse
+
+import pytest
+
+from common.models import VirtualTimeline
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def post() -> Callable[..., HttpResponse]:
+    def _(client, person_id, *stints) -> HttpResponse:
+        url = reverse("party-leadership-detail", args=[person_id])
+        return client.post(url, list(stints), content_type="application/json")
+
+    return _
+
+
+def _body(party, **fields) -> dict:
+    """A leadership stint as sent to the API, unbounded and on all timelines."""
+    return {"partyId": party.id, **fields}
+
+
+@pytest.mark.parametrize("fields", [{}, {"timelineIds": None}], ids=["omitted", "null"])
+def test_create_stint_on_all_timelines(
+    admin_client, test_person_one, majority_party, post, fields
+):
+    actual = post(
+        admin_client, test_person_one.id, _body(majority_party, **fields)
+    ).json()
+
+    [row] = actual["leaderOf"]
+    assert (row["timelineId"], row["timeline"]) == (None, "*")
+
+
+def test_create_stint_on_timelines(
+    admin_client,
+    test_person_one,
+    majority_party,
+    default_timeline,
+    alternate_timeline,
+    post,
+):
+    actual = post(
+        admin_client,
+        test_person_one.id,
+        _body(majority_party, timelineIds=[default_timeline.id, alternate_timeline.id]),
+    ).json()
+
+    assert [row["timeline"] for row in actual["leaderOf"]] == [
+        "default",
+        "alternate",
+    ]
+
+
+def test_create_bounded_stint(admin_client, test_person_one, majority_party, post, dt):
+    actual = post(
+        admin_client,
+        test_person_one.id,
+        _body(
+            majority_party, validFrom=dt(2010).isoformat(), validTo=dt(2020).isoformat()
+        ),
+    ).json()
+    [row] = actual["leaderOf"]
+
+    assert (row["validFrom"], row["validTo"]) == (
+        "2010-01-01T00:00:00Z",
+        "2020-01-01T00:00:00Z",
+    )
+
+
+def test_create_returns_all_stints_of_the_person(
+    admin_client, test_person_one, majority_party, make_party_leader, post, dt
+):
+    existing = make_party_leader(
+        test_person_one, majority_party, valid_from=dt(2000), valid_to=dt(2010)
+    )
+
+    actual = post(
+        admin_client,
+        test_person_one.id,
+        _body(majority_party, validFrom=dt(2010).isoformat()),
+    ).json()
+
+    created = test_person_one.leadership_stints.exclude(pk=existing.pk).get()
+    assert [row["id"] for row in actual["leaderOf"]] == [
+        existing.id,
+        created.id,
+    ]
+
+
+def test_create_two_requests_share_one_leadership_record(
+    admin_client, test_person_one, majority_party, post, dt
+):
+    for year in (2000, 2010):
+        post(
+            admin_client,
+            test_person_one.id,
+            _body(
+                majority_party,
+                validFrom=dt(year).isoformat(),
+                validTo=dt(year + 10).isoformat(),
+            ),
+        )
+
+    assert test_person_one.party_leadership.count() == 1
+
+
+def test_create_overlapping_stint_409(
+    admin_client, test_person_one, majority_party, make_party_leader, post, dt
+):
+    make_party_leader(
+        test_person_one, majority_party, valid_from=dt(2000), valid_to=dt(2010)
+    )
+
+    response = post(
+        admin_client,
+        test_person_one.id,
+        _body(
+            majority_party, validFrom=dt(2009).isoformat(), validTo=dt(2011).isoformat()
+        ),
+    )
+
+    assert response.json() == {
+        "detail": [
+            "'First Person' leader already occupies the time frame "
+            "[2000-01-01 00:00:00+00:00, 2010-01-01 00:00:00+00:00) "
+            "on all timelines."
+        ]
+    }
+
+
+def test_create_conflicting_stints_in_one_request_409(
+    admin_client, test_person_one, majority_party, post
+):
+    response = post(
+        admin_client, test_person_one.id, _body(majority_party), _body(majority_party)
+    )
+
+    assert response.status_code == 409
+
+
+def test_create_conflicting_request_saves_nothing(
+    admin_client, test_person_one, majority_party, post
+):
+    post(admin_client, test_person_one.id, _body(majority_party), _body(majority_party))
+
+    assert not test_person_one.leadership_stints.exists()
+
+
+def test_create_stint_ending_before_start_400(
+    admin_client, test_person_one, majority_party, post, dt
+):
+    response = post(
+        admin_client,
+        test_person_one.id,
+        _body(
+            majority_party, validFrom=dt(2020).isoformat(), validTo=dt(2010).isoformat()
+        ),
+    )
+
+    assert response.status_code == 400
+    assert response.json() == [
+        {"valid_to": ["The time frame must end after it starts."]}
+    ]
+
+
+def test_create_stint_on_timeline_of_other_settings_400(
+    admin_client, test_person_one, majority_party, test_user_settings, post
+):
+    timeline = VirtualTimeline.objects.get(user_settings=test_user_settings)
+
+    response = post(
+        admin_client,
+        test_person_one.id,
+        _body(majority_party, timelineIds=[timeline.id]),
+    )
+
+    assert response.status_code == 400
+    assert response.json() == [
+        {
+            "non_field_errors": [
+                "The timelines must belong to the currently active user settings."
+            ]
+        }
+    ]
+
+
+def test_create_empty_list_400(admin_client, test_person_one, post):
+    response = post(admin_client, test_person_one.id)
+
+    assert response.status_code == 400
+    assert response.json() == {"non_field_errors": ["This list may not be empty."]}
+
+
+def test_create_party_of_other_user_400(user_client, user_person, majority_party, post):
+    response = post(user_client, user_person.id, _body(majority_party))
+
+    assert response.status_code == 400
+
+
+def test_create_anonymous_401(client, test_person_one, majority_party, post):
+    response = post(client, test_person_one.id, _body(majority_party))
+
+    assert response.status_code == 401
+
+
+def test_create_unknown_person_404(admin_client, majority_party, post):
+    response = post(admin_client, 0, _body(majority_party))
+
+    assert response.status_code == 404
+
+
+def test_create_regular_user_another_users_person_403(
+    user_client, test_person_one, majority_party, post
+):
+    response = post(user_client, test_person_one.id, _body(majority_party))
+
+    assert response.status_code == 403
+
+
+def test_create_regular_user_own_person_201(user_client, user_person, user_party, post):
+    response = post(user_client, user_person.id, _body(user_party))
+
+    assert response.status_code == 201

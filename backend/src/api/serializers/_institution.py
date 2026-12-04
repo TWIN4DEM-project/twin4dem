@@ -15,7 +15,10 @@ from common.models import (
 
 from ._base import LCCModelSerializer
 from ._batch import BatchListSerializer
-from ._timeline import validate_current_settings_timeline
+from ._timeline import (
+    validate_current_settings_timeline,
+    validate_time_frame_interval,
+)
 
 
 class AllowedCountryField(serializers.PrimaryKeyRelatedField):
@@ -73,11 +76,7 @@ class TimeFrameSerializer(LCCModelSerializer):
         list_serializer_class = TimeFrameListSerializer
 
     def validate(self, attrs):
-        valid_from, valid_to = attrs.get("valid_from"), attrs.get("valid_to")
-        if valid_from is not None and valid_to is not None and valid_from >= valid_to:
-            raise serializers.ValidationError(
-                {"valid_to": "The time frame must end after it starts."}
-            )
+        validate_time_frame_interval(attrs.get("valid_from"), attrs.get("valid_to"))
         validate_current_settings_timeline(
             self.context["request"], attrs.get("timelines", ())
         )

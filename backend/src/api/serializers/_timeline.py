@@ -1,8 +1,11 @@
-"""Validation of time frame timelines against the active user settings.
+"""Validation shared by the serializers that accept time frames.
 
 These helpers let serializers enforce that write operations can only link
-timelines of the user settings that are active on the current request.
+timelines of the user settings that are active on the current request, and
+that a time frame ends after it starts.
 """
+
+from datetime import datetime
 
 from rest_framework import serializers
 
@@ -51,3 +54,24 @@ def validate_current_settings_timeline(request, timelines) -> None:
     timeline_ids = {getattr(timeline, "pk", timeline) for timeline in timelines or ()}
     if not timeline_ids <= current_settings_timeline_ids(request):
         raise serializers.ValidationError(INVALID_TIMELINE_MESSAGE)
+
+
+def validate_time_frame_interval(
+    valid_from: datetime | None, valid_to: datetime | None
+) -> None:
+    """Reject a time frame that does not end after it starts.
+
+    Serializers call this before the model is touched, so that a reversed
+    interval is reported as an invalid input rather than left to the model.
+
+    :param valid_from: Start of the time frame; ``None`` leaves it unbounded
+        towards the past.
+    :param valid_to: End of the time frame; ``None`` leaves it unbounded
+        towards the future.
+    :raises rest_framework.exceptions.ValidationError: If both bounds are
+        given and the start is not before the end.
+    """
+    if valid_from is not None and valid_to is not None and valid_from >= valid_to:
+        raise serializers.ValidationError(
+            {"valid_to": "The time frame must end after it starts."}
+        )

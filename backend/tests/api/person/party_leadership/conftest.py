@@ -1,6 +1,6 @@
 import pytest
-
 from django.db import transaction
+
 from common.models import Party, PartyLeadership
 
 
