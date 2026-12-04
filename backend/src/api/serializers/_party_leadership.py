@@ -6,7 +6,7 @@ from ._base import LCCModelSerializer
 
 
 class PartyLeadershipStintSerializer(LCCModelSerializer):
-    """A current leadership stint, repeated for each timeline it applies to."""
+    """A leadership stint, repeated for each timeline it applies to."""
 
     party = serializers.CharField(source="party_name", read_only=True)
     timeline_id = serializers.IntegerField(allow_null=True, read_only=True)
@@ -36,3 +36,12 @@ class PartyLeadershipListSerializer(LCCModelSerializer):
     class Meta:
         model = Person
         fields = ["id", "name", "current_leader_of"]
+
+
+class PartyLeadershipDetailSerializer(PartyLeadershipListSerializer):
+    """A person with every party leadership stint they hold or have held."""
+
+    leader_of = PartyLeadershipStintSerializer(many=True, read_only=True)
+
+    class Meta(PartyLeadershipListSerializer.Meta):
+        fields = ["id", "name", "leader_of"]

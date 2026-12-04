@@ -7,7 +7,10 @@ from api.serializers._party import (
     PartyPositionSummaries,
     PartySerializer,
 )
-from api.serializers._party_leadership import PartyLeadershipListSerializer
+from api.serializers._party_leadership import (
+    PartyLeadershipDetailSerializer,
+    PartyLeadershipListSerializer,
+)
 from api.serializers._party_position import PartyPositionSerializer
 from api.serializers._institution import AllowedTimelineField
 from api.serializers._simulation import (
@@ -28,6 +31,7 @@ __all__ = [
     "InstitutionKindSerializer",
     "InstitutionSerializer",
     "OfficeHoldingListSerializer",
+    "PartyLeadershipDetailSerializer",
     "PartyLeadershipListSerializer",
     "PartyListSerializer",
     "PartyPositionSummaries",
