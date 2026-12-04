@@ -14,6 +14,10 @@ def _list_url() -> str:
     return reverse("office-holding-list")
 
 
+def _detail_url(pk: int | str) -> str:
+    return reverse("office-holding-detail", args=[pk])
+
+
 def _at(year: int | None) -> datetime | None:
     return datetime(year, 1, 1, tzinfo=UTC) if year else None
 
@@ -45,9 +49,14 @@ def _current_offices(client) -> list[tuple[int, str | None]]:
     return [(office["id"], office["timeline"]) for office in person["currentOffice"]]
 
 
-def _count_queries(client) -> int:
+def _offices(client, person: Person) -> list[tuple[int, str]]:
+    [holder] = client.get(_detail_url(person.id)).json()
+    return [(office["id"], office["timeline"]) for office in holder["offices"]]
+
+
+def _count_queries(client, url: str) -> int:
     with CaptureQueriesContext(connection) as queries:
-        client.get(_list_url())
+        client.get(url)
     return len(queries)
 
 
@@ -220,18 +229,18 @@ def test_list_queries_do_not_grow_with_people(
     admin_client, test_person_one, test_person_two, government, alternate_timeline
 ):
     _assign_office(test_person_one, government)
-    one_person = _count_queries(admin_client)
+    one_person = _count_queries(admin_client, _list_url())
     for person in (test_person_two, Person.objects.create(country_id=1, name="Third")):
         _assign_office(person, government, 2000, 2005)
         _assign_office(person, government, 2010, timelines=[alternate_timeline])
 
-    assert _count_queries(admin_client) == one_person
+    assert _count_queries(admin_client, _list_url()) == one_person
 
 
-def test_list_anonymous_forbidden(client):
+def test_list_anonymous_unauthorized(client):
     response = client.get(_list_url())
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def test_list_shows_only_own_people(
@@ -336,3 +345,147 @@ def test_list_invalid_filter_400(admin_client, query, errors):
 
     assert response.status_code == 400
     assert response.json() == errors
+
+
+def test_get_person_with_one_office(admin_client, test_person_one, government):
+    office = _assign_office(
+        test_person_one, government, 2020, role="prime minister", is_head=True
+    )
+
+    response = admin_client.get(_detail_url(test_person_one.id))
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": test_person_one.id,
+            "name": "First Person",
+            "offices": [
+                {
+                    "id": office.id,
+                    "timeline": "*",
+                    "role": "prime minister",
+                    "isHead": True,
+                    "institutionId": government.id,
+                }
+            ],
+        }
+    ]
+
+
+def test_get_past_current_and_future_offices(admin_client, test_person_one, government):
+    past = _assign_office(test_person_one, government, 2000, 2010)
+    current = _assign_office(test_person_one, government, 2010, 2999)
+    future = _assign_office(test_person_one, government, 2999)
+
+    assert _offices(admin_client, test_person_one) == [
+        (past.id, "*"),
+        (current.id, "*"),
+        (future.id, "*"),
+    ]
+
+
+def test_get_office_on_two_timelines_one_entry_per_timeline(
+    admin_client, test_person_one, government, default_timeline, alternate_timeline
+):
+    office = _assign_office(
+        test_person_one, government, timelines=[default_timeline, alternate_timeline]
+    )
+
+    assert _offices(admin_client, test_person_one) == [
+        (office.id, "default"),
+        (office.id, "alternate"),
+    ]
+
+
+def test_get_offices_in_all_three_branches(
+    admin_client, test_person_one, government, parliament, court
+):
+    _assign_office(test_person_one, government, 2000, 2010)
+    _assign_office(test_person_one, parliament, 2010, 2020)
+    _assign_office(test_person_one, court, 2020)
+
+    [person] = admin_client.get(_detail_url(test_person_one.id)).json()
+
+    institutions = [office["institutionId"] for office in person["offices"]]
+    assert institutions == [government.id, parliament.id, court.id]
+
+
+def test_get_person_without_offices_404(admin_client, test_person_one):
+    response = admin_client.get(_detail_url(test_person_one.id))
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("method", ["get", "head"])
+def test_get_unknown_person_404(admin_client, method):
+    send_request = getattr(admin_client, method)
+    response = send_request(_detail_url(0))
+
+    assert response.status_code == 404
+
+
+def test_get_non_numeric_id_404(admin_client):
+    response = admin_client.get(_detail_url("abc"))
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not found."}
+
+
+def test_head_success_without_body(admin_client, test_person_one, government):
+    _assign_office(test_person_one, government)
+
+    response = admin_client.head(_detail_url(test_person_one.id))
+
+    assert response.status_code == 200
+    assert response.content == b""
+
+
+def test_get_queries_do_not_grow_with_offices(
+    admin_client, test_person_one, government, parliament, court, alternate_timeline
+):
+    _assign_office(test_person_one, government, 2000, 2005)
+    one_office = _count_queries(admin_client, _detail_url(test_person_one.id))
+    _assign_office(test_person_one, parliament, 2005, 2010)
+    _assign_office(test_person_one, court, 2010, timelines=[alternate_timeline])
+
+    assert _count_queries(admin_client, _detail_url(test_person_one.id)) == one_office
+
+
+@pytest.mark.parametrize("method", ["get", "head"])
+def test_get_anonymous_unauthorized(client, test_person_one, government, method):
+    _assign_office(test_person_one, government)
+
+    send_request = getattr(client, method)
+    response = send_request(_detail_url(test_person_one.id))
+
+    assert response.status_code == 401
+
+
+def test_get_own_person(user_client, user_person, user_cabinet):
+    _assign_office(user_person, user_cabinet)
+
+    response = user_client.get(_detail_url(user_person.id))
+
+    assert response.status_code == 200
+    assert [person["id"] for person in response.json()] == [user_person.id]
+
+
+@pytest.mark.parametrize("method", ["get", "head"])
+def test_get_other_users_person_forbidden(
+    user_client, test_person_one, government, method
+):
+    _assign_office(test_person_one, government)
+
+    send_request = getattr(user_client, method)
+    response = send_request(_detail_url(test_person_one.id))
+
+    assert response.status_code == 403
+
+
+def test_superuser_gets_other_users_person(admin_client, user_person, user_cabinet):
+    _assign_office(user_person, user_cabinet)
+
+    response = admin_client.get(_detail_url(user_person.id))
+
+    assert response.status_code == 200
+    assert [person["id"] for person in response.json()] == [user_person.id]

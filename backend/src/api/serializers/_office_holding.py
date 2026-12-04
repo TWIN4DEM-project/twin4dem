@@ -21,8 +21,18 @@ class OfficeSpanSerializer(LCCModelSerializer):
 class OfficeHoldingListSerializer(LCCModelSerializer):
     """A person with the offices they hold right now."""
 
-    current_office = OfficeSpanSerializer(many=True, read_only=True)
+    current_office = OfficeSpanSerializer(many=True, read_only=True, source="offices")
 
     class Meta:
         model = Person
         fields = ["id", "name", "current_office"]
+
+
+class OfficeHoldingSerializer(LCCModelSerializer):
+    """A person with all of their offices."""
+
+    offices = OfficeSpanSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Person
+        fields = ["id", "name", "offices"]
