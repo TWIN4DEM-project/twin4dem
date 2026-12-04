@@ -18,14 +18,28 @@ from api.serializers import (
 from common.models import PartyLeadership, PartyLeadershipStint, Person
 
 
-class PartyLeadershipConflict(APIException):
-    """A leadership stint to add overlaps one the person already holds.
+class PartyLeadershipError(APIException):
+    """A request to add leadership stints to a person is rejected.
 
-    The detail carries the messages of the model's time frame validation.
+    The detail is the error body prescribed for the party leadership API: the
+    person addressed by the URL and a message with every error.
     """
 
-    status_code = status.HTTP_409_CONFLICT
-    default_code = "party_leadership_conflict"
+    default_code = "party_leadership_error"
+
+    def __init__(self, person_id: int, messages: list[str], status_code: int):
+        super().__init__(" ".join(messages))
+        # DRF turns every scalar detail into text, so the ID is added afterwards
+        self.detail = {"personId": person_id, "message": self.detail}
+        self.status_code = status_code
+
+
+def _messages(errors) -> list[str]:
+    if isinstance(errors, dict):
+        errors = list(errors.values())
+    if isinstance(errors, list):
+        return [message for error in errors for message in _messages(error)]
+    return [str(errors)]
 
 
 class PartyLeadershipFilter(serializers.Serializer):
@@ -43,6 +57,60 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
     serializer_class = PartyLeadershipListSerializer
     permission_classes = [permissions.IsAuthenticated]
     http_method_names = ["get", "head", "post"]
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        """Add leadership stints to a person.
+
+        If successful, the response is the same as calling :meth:`retrieve`
+        after calling this method. In terms of behavior, all database operations
+        are performed within the same transaction with all-or-nothing semantics.
+
+        .. note::
+           We enforce a single leadership record per person. The leadership
+           record is created when the first leadership stint is recorded for
+           that person. When a leadership stint cannot be created because of
+           a client error (period end is before period start, for example) then
+           a 400 response is returned. When the error is determined by
+           complex model validation constraints, a 409 is returned. Both responses carry
+           the person's ID and a message with every error.
+        """
+        person = self._visible_person()
+        stints = self.get_serializer(data=request.data, many=True, allow_empty=False)
+        if not stints.is_valid():
+            raise PartyLeadershipError(
+                person.id, _messages(stints.errors), status.HTTP_400_BAD_REQUEST
+            )
+        leadership, _ = PartyLeadership.objects.get_or_create(person=person)
+        for attrs in stints.validated_data:
+            self._occupy(leadership, attrs)
+        return Response(self._career(person), status=status.HTTP_201_CREATED)
+
+    def list(self, request, *args, **kwargs):
+        rows = self.filter_queryset(self.get_queryset())
+        people = [
+            {
+                "id": person_id,
+                "name": (stints := list(group))[0]["person_name"],
+                "current_leader_of": stints,
+            }
+            for person_id, group in groupby(rows, key=itemgetter("person_id"))
+        ]
+        return Response(self.get_serializer(people, many=True).data)
+
+    def retrieve(self, request, *args, **kwargs):
+        """Get party leadership career of a person by their ID.
+
+        Unlike :meth:`list`, this method returns all leadership stints of a
+        person, not just the current ones. An unknown person ID returns a
+        'not found' status, while a person ID that the current user should not
+        have access to returns 403.
+
+        .. note::
+           A person id that is not a number answers 400, because the object
+           lookup provided by DRF cannot validate the path parameter.
+        """
+        return Response(self._career(self._visible_person()))
 
     def get_serializer_class(self):
         if self.action == "create":
@@ -73,7 +141,8 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
             stints = stints.filter(party_id=party_id)
         return self._stint_rows(stints)
 
-    def _stint_rows(self, stints: QuerySet) -> QuerySet:
+    @staticmethod
+    def _stint_rows(stints: QuerySet) -> QuerySet:
         # groupby in list() needs the rows sorted by person
         return stints.order_by("subject__person_id", "id", "timelines__id").values(
             "id",
@@ -87,61 +156,14 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
             person_name=F("subject__person__name"),
         )
 
-    def list(self, request, *args, **kwargs):
-        rows = self.filter_queryset(self.get_queryset())
-        people = [
-            {
-                "id": person_id,
-                "name": (stints := list(group))[0]["person_name"],
-                "current_leader_of": stints,
-            }
-            for person_id, group in groupby(rows, key=itemgetter("person_id"))
-        ]
-        return Response(self.get_serializer(people, many=True).data)
-
-    def retrieve(self, request, *args, **kwargs):
-        """Get party leadership career of a person by their ID.
-
-        Unlike :meth:`list`, this method returns all leadership stints of a
-        person, not just the current ones. An unknown person ID returns a
-        'not found' status, while a person ID that the current user should not
-        have access to returns 403.
-
-        .. note::
-           A person id that is not a number answers 400, because the object
-           lookup provided by DRF cannot validate the path parameter.
-        """
-        return Response(self._career(self._visible_person()))
-
-    @transaction.atomic
-    def create(self, request, *args, **kwargs):
-        """Add leadership stints to a person by their ID.
-
-        The response is the one of :meth:`retrieve`: every stint the person
-        holds or has held, the stints just added included. Either all stints
-        of the request are saved, or none.
-
-        .. note::
-           The stints join the person's single leadership record, which is
-           created with the first stint. An error found without touching the
-           model, such as a stint that ends before it starts, answers 400.
-           A stint overlapping one the person already holds is rejected by the
-           time frame validation of the model and answers 409, with the
-           messages of that validation.
-        """
-        person = self._visible_person()
-        stints = self.get_serializer(data=request.data, many=True, allow_empty=False)
-        stints.is_valid(raise_exception=True)
-        leadership, _ = PartyLeadership.objects.get_or_create(person=person)
-        for attrs in stints.validated_data:
-            self._occupy(leadership, attrs)
-        return Response(self._career(person), status=status.HTTP_201_CREATED)
-
-    def _occupy(self, leadership: PartyLeadership, attrs: dict) -> None:
+    @staticmethod
+    def _occupy(leadership: PartyLeadership, attrs: dict) -> None:
         try:
             PartyLeadershipStint.objects.occupy(leadership, **attrs)
         except DjangoValidationError as e:
-            raise PartyLeadershipConflict({"detail": e.messages}) from e
+            raise PartyLeadershipError(
+                leadership.person_id, e.messages, status.HTTP_409_CONFLICT
+            ) from e
 
     def _career(self, person: Person) -> dict:
         leader_of = self._stint_rows(person.leadership_stints)

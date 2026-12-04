@@ -123,12 +123,12 @@ def test_create_overlapping_stint_409(
         ),
     )
 
+    assert response.status_code == 409
     assert response.json() == {
-        "detail": [
-            "'First Person' leader already occupies the time frame "
-            "[2000-01-01 00:00:00+00:00, 2010-01-01 00:00:00+00:00) "
-            "on all timelines."
-        ]
+        "personId": test_person_one.id,
+        "message": "'First Person' leader already occupies the time frame "
+        "[2000-01-01 00:00:00+00:00, 2010-01-01 00:00:00+00:00) "
+        "on all timelines.",
     }
 
 
@@ -162,9 +162,29 @@ def test_create_stint_ending_before_start_400(
     )
 
     assert response.status_code == 400
-    assert response.json() == [
-        {"valid_to": ["The time frame must end after it starts."]}
-    ]
+    assert response.json() == {
+        "personId": test_person_one.id,
+        "message": "The time frame must end after it starts.",
+    }
+
+
+def test_create_reports_every_invalid_stint_400(
+    admin_client, test_person_one, majority_party, post, dt
+):
+    response = post(
+        admin_client,
+        test_person_one.id,
+        _body(
+            majority_party, validFrom=dt(2020).isoformat(), validTo=dt(2010).isoformat()
+        ),
+        {"partyId": 0},
+    )
+
+    assert response.json() == {
+        "personId": test_person_one.id,
+        "message": "The time frame must end after it starts. "
+        'Invalid pk "0" - object does not exist.',
+    }
 
 
 def test_create_stint_on_timeline_of_other_settings_400(
@@ -179,26 +199,30 @@ def test_create_stint_on_timeline_of_other_settings_400(
     )
 
     assert response.status_code == 400
-    assert response.json() == [
-        {
-            "non_field_errors": [
-                "The timelines must belong to the currently active user settings."
-            ]
-        }
-    ]
+    assert response.json() == {
+        "personId": test_person_one.id,
+        "message": "The timelines must belong to the currently active user settings.",
+    }
 
 
 def test_create_empty_list_400(admin_client, test_person_one, post):
     response = post(admin_client, test_person_one.id)
 
     assert response.status_code == 400
-    assert response.json() == {"non_field_errors": ["This list may not be empty."]}
+    assert response.json() == {
+        "personId": test_person_one.id,
+        "message": "This list may not be empty.",
+    }
 
 
 def test_create_party_of_other_user_400(user_client, user_person, majority_party, post):
     response = post(user_client, user_person.id, _body(majority_party))
 
     assert response.status_code == 400
+    assert response.json() == {
+        "personId": user_person.id,
+        "message": f'Invalid pk "{majority_party.id}" - object does not exist.',
+    }
 
 
 def test_create_anonymous_401(client, test_person_one, majority_party, post):
