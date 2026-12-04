@@ -278,3 +278,23 @@ def test_person_related_positions(test_person, party_member, party, expected_pos
 
     assert len(actual) == 1
     assert actual[0].position == expected_position
+
+
+def test_same_person_can_be_member_of_two_parties_sequentially(
+    dt, party_member, majority_party, opposition_party, default_timeline
+):
+    party_member.periods.occupy(
+        party_member,
+        party=majority_party,
+        timelines=[default_timeline],
+        valid_from=dt(2001),
+        valid_to=dt(2010),
+    )
+    party_member.periods.occupy(
+        party_member,
+        party=opposition_party,
+        timelines=[default_timeline],
+        valid_from=dt(2010),
+    )
+
+    assert party_member.periods.count() == 2
