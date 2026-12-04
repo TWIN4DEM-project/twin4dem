@@ -1,11 +1,10 @@
 from itertools import groupby
 from operator import itemgetter
 
-from caseswitcher import to_snake
 from django.db.models import F, QuerySet
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import authentication, permissions, routers, serializers, viewsets
+from rest_framework import permissions, routers, serializers, viewsets
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
@@ -27,20 +26,7 @@ class PartyLeadershipPath(serializers.Serializer):
     person = serializers.IntegerField()
 
 
-class SessionAuthenticationWithChallenge(authentication.SessionAuthentication):
-    """Session authentication that declares a ``WWW-Authenticate`` header.
-
-    DRF answers an anonymous request with 401 only when the authenticator
-    declares that header. Plain session authentication declares none, which is
-    why every other endpoint of the API answers 403 instead.
-    """
-
-    def authenticate_header(self, request):
-        return "Session"
-
-
 class PartyLeadershipViewSet(viewsets.GenericViewSet):
-    authentication_classes = [SessionAuthenticationWithChallenge]
     serializer_class = PartyLeadershipListSerializer
     permission_classes = [permissions.IsAuthenticated]
     http_method_names = ["get", "head"]
@@ -49,6 +35,9 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
         if self.action == "retrieve":
             return PartyLeadershipDetailSerializer
         return PartyLeadershipListSerializer
+
+    def get_authenticate_header(self, request):
+        return "Session"
 
     def get_queryset(self):
         stints = PartyLeadershipStint.objects.all()
@@ -59,11 +48,7 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
         return self._list_queryset(stints)
 
     def _list_queryset(self, stints: QuerySet) -> QuerySet:
-        data = {
-            to_snake(key): value for key, value in self.request.query_params.items()
-        }
-
-        filters = PartyLeadershipFilter(data=data)
+        filters = PartyLeadershipFilter(data=self.request.query_params)
         filters.is_valid(raise_exception=True)
         person_id = filters.validated_data.get("person")
         party_id = filters.validated_data.get("party")
