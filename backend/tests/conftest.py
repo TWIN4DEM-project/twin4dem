@@ -6,7 +6,13 @@ from typing import Callable
 
 import pytest
 from django.core.management import call_command
-from common.models import Simulation, SimulationInstitution, InstitutionBranch, Country
+from common.models import (
+    Simulation,
+    SimulationInstitution,
+    InstitutionBranch,
+    Country,
+    Party,
+)
 from common.models import (
     SubmodelType,
     UserSettings,
@@ -96,6 +102,18 @@ def test_user_settings(test_user):
 @pytest.fixture
 def default_country(django_db_setup):
     return Country.objects.get(pk=1)
+
+
+@pytest.fixture
+def majority_party(django_db_setup, django_db_blocker) -> Party:
+    with django_db_blocker.unblock():
+        return Party.objects.get(pk=1)
+
+
+@pytest.fixture
+def opposition_party(django_db_setup, django_db_blocker) -> Party:
+    with django_db_blocker.unblock():
+        return Party.objects.get(pk=2)
 
 
 @pytest.fixture
