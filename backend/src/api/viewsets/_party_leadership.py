@@ -1,6 +1,3 @@
-from itertools import groupby
-from operator import itemgetter
-
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import F, QuerySet
@@ -11,18 +8,17 @@ from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.response import Response
 
 from api.serializers import (
+    PartyLeadershipCreateSerializer,
     PartyLeadershipDetailSerializer,
     PartyLeadershipListSerializer,
-    PartyLeadershipStintCreateSerializer,
 )
-from common.models import PartyLeadership, PartyLeadershipStint, Person
+from common.models import PartyLeadershipStint, Person
 
 
 class PartyLeadershipError(APIException):
     """A request to add leadership stints to a person is rejected.
 
-    The detail is the error body prescribed for the party leadership API: the
-    person addressed by the URL and a message with every error.
+    The detail is the error body containing the person's ID and a message.
     """
 
     default_code = "party_leadership_error"
@@ -32,14 +28,6 @@ class PartyLeadershipError(APIException):
         # DRF turns every scalar detail into text, so the ID is added afterwards
         self.detail = {"personId": person_id, "message": self.detail}
         self.status_code = status_code
-
-
-def _messages(errors) -> list[str]:
-    if isinstance(errors, dict):
-        errors = list(errors.values())
-    if isinstance(errors, list):
-        return [message for error in errors for message in _messages(error)]
-    return [str(errors)]
 
 
 class PartyLeadershipFilter(serializers.Serializer):
@@ -54,9 +42,21 @@ class PartyLeadershipPath(serializers.Serializer):
 
 
 class PartyLeadershipViewSet(viewsets.GenericViewSet):
-    serializer_class = PartyLeadershipListSerializer
     permission_classes = [permissions.IsAuthenticated]
     http_method_names = ["get", "head", "post"]
+    action_serializers = {
+        "list": PartyLeadershipListSerializer,
+        "retrieve": PartyLeadershipDetailSerializer,
+        "create": PartyLeadershipCreateSerializer,
+    }
+
+    @classmethod
+    def _messages(cls, errors) -> list[str]:
+        if isinstance(errors, dict):
+            errors = list(errors.values())
+        if isinstance(errors, list):
+            return [message for error in errors for message in cls._messages(error)]
+        return [str(errors)]
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):
@@ -76,27 +76,18 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
            the person's ID and a message with every error.
         """
         person = self._visible_person()
-        stints = self.get_serializer(data=request.data, many=True, allow_empty=False)
+        stints = self.get_serializer(data=request.data)
         if not stints.is_valid():
             raise PartyLeadershipError(
-                person.id, _messages(stints.errors), status.HTTP_400_BAD_REQUEST
+                person.id, self._messages(stints.errors), status.HTTP_400_BAD_REQUEST
             )
-        leadership, _ = PartyLeadership.objects.get_or_create(person=person)
-        for attrs in stints.validated_data:
-            self._occupy(leadership, attrs)
-        return Response(self._career(person), status=status.HTTP_201_CREATED)
+        self._save(stints, person)
+        career = self.get_serializer(self._career(person))
+        return Response(career.data, status=status.HTTP_201_CREATED)
 
     def list(self, request, *args, **kwargs):
         rows = self.filter_queryset(self.get_queryset())
-        people = [
-            {
-                "id": person_id,
-                "name": (stints := list(group))[0]["person_name"],
-                "current_leader_of": stints,
-            }
-            for person_id, group in groupby(rows, key=itemgetter("person_id"))
-        ]
-        return Response(self.get_serializer(people, many=True).data)
+        return Response(self.get_serializer(rows, many=True).data)
 
     def retrieve(self, request, *args, **kwargs):
         """Get party leadership career of a person by their ID.
@@ -110,17 +101,26 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
            A person id that is not a number answers 400, because the object
            lookup provided by DRF cannot validate the path parameter.
         """
-        return Response(self._career(self._visible_person()))
+        career = self._career(self._visible_person())
+        return Response(self.get_serializer(career).data)
 
     def get_serializer_class(self):
-        if self.action == "create":
-            return PartyLeadershipStintCreateSerializer
-        return PartyLeadershipListSerializer
+        return self.action_serializers[self.action]
 
     def get_authenticate_header(self, request):
         return "Session"
 
     def get_queryset(self):
+        """Select the current stint rows to list, or the people to address.
+
+        :meth:`list` takes the current stints of the people the user may see,
+        one row per stint and timeline. :meth:`retrieve` and :meth:`create`
+        address any person; :meth:`_visible_person` answers 403 for a person
+        the user may not see, rather than 404.
+        """
+        if self.action != "list":
+            return Person.objects.select_related("country__user_settings")
+
         stints = PartyLeadershipStint.objects.all()
         if not self.request.user.is_superuser:
             stints = stints.filter(
@@ -143,7 +143,7 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
 
     @staticmethod
     def _stint_rows(stints: QuerySet) -> QuerySet:
-        # groupby in list() needs the rows sorted by person
+        # the list serializer groups the rows by person, so they are sorted by person
         return stints.order_by("subject__person_id", "id", "timelines__id").values(
             "id",
             "valid_from",
@@ -156,23 +156,21 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
             person_name=F("subject__person__name"),
         )
 
-    @staticmethod
-    def _occupy(leadership: PartyLeadership, attrs: dict) -> None:
-        try:
-            PartyLeadershipStint.objects.occupy(leadership, **attrs)
-        except DjangoValidationError as e:
-            raise PartyLeadershipError(
-                leadership.person_id, e.messages, status.HTTP_409_CONFLICT
-            ) from e
-
     def _career(self, person: Person) -> dict:
         leader_of = self._stint_rows(person.leadership_stints)
-        person_entry = {"id": person.id, "name": person.name, "leader_of": leader_of}
-        return PartyLeadershipDetailSerializer(person_entry).data
+        return {"id": person.id, "name": person.name, "leader_of": leader_of}
+
+    @staticmethod
+    def _save(stints: PartyLeadershipCreateSerializer, person: Person) -> None:
+        try:
+            stints.save(person=person)
+        except DjangoValidationError as e:
+            raise PartyLeadershipError(
+                person.id, e.messages, status.HTTP_409_CONFLICT
+            ) from e
 
     def _visible_person(self) -> Person:
-        people = Person.objects.select_related("country__user_settings")
-        person = get_object_or_404(people, pk=self._person_id())
+        person = get_object_or_404(self.get_queryset(), pk=self._person_id())
         user = self.request.user
         if user.is_superuser or person.country.user_settings.user_id == user.id:
             return person
