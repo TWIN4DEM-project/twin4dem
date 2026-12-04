@@ -1,6 +1,7 @@
 from api.serializers._country import CountrySerializer
 from api.serializers._institution import InstitutionSerializer
 from api.serializers._institution_kind import InstitutionKindSerializer
+from api.serializers._office_holding import OfficeHoldingListSerializer
 from api.serializers._party import (
     PartyListSerializer,
     PartyPositionSummaries,
@@ -25,6 +26,7 @@ __all__ = [
     "CountrySerializer",
     "InstitutionKindSerializer",
     "InstitutionSerializer",
+    "OfficeHoldingListSerializer",
     "PartyListSerializer",
     "PartyPositionSummaries",
     "PartySerializer",
