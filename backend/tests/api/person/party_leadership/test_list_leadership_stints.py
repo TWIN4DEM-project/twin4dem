@@ -127,10 +127,10 @@ def test_list_invalid_filter_400(admin_client, query, errors):
     assert response.json() == errors
 
 
-def test_list_anonymous_forbidden(client):
+def test_list_anonymous_unauthorized(client):
     response = client.get(_list_url())
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def test_regular_user_lists_only_own_data(
