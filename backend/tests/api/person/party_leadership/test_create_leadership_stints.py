@@ -12,8 +12,13 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def post() -> Callable[..., HttpResponse]:
     def _(client, person_id, *stints) -> HttpResponse:
-        url = reverse("party-leadership-detail", args=[person_id])
-        return client.post(url, list(stints), content_type="application/json")
+        url = reverse("party-leadership-list")
+        body = {}
+        if person_id is not None:
+            body["personId"] = person_id
+        if len(stints) > 0:
+            body["stints"] = list(stints)
+        return client.post(url, body, content_type="application/json")
 
     return _
 
@@ -106,6 +111,18 @@ def test_create_two_requests_share_one_leadership_record(
         )
 
     assert test_person_one.party_leadership.count() == 1
+
+
+def test_create_inexistent_person_returns_404(admin_client, majority_party, post, dt):
+    response = post(admin_client, -1, _body(majority_party))
+
+    assert response.status_code == 404
+
+
+def test_create_missing_person_returns_400(admin_client, majority_party, post, dt):
+    response = post(admin_client, None, _body(majority_party))
+
+    assert response.status_code == 404
 
 
 def test_create_overlapping_stint_409(
@@ -211,7 +228,7 @@ def test_create_empty_list_400(admin_client, test_person_one, post):
     assert response.status_code == 400
     assert response.json() == {
         "personId": test_person_one.id,
-        "message": "This list may not be empty.",
+        "message": "This field is required.",
     }
 
 

@@ -1,10 +1,9 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import F, QuerySet
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import permissions, routers, serializers, status, viewsets
-from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 from api.serializers import (
@@ -12,6 +11,7 @@ from api.serializers import (
     PartyLeadershipDetailSerializer,
     PartyLeadershipListSerializer,
 )
+from api.services import PersonService
 from common.models import PartyLeadershipStint, Person
 
 
@@ -75,13 +75,20 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
            complex model validation constraints, a 409 is returned. Both responses carry
            the person's ID and a message with every error.
         """
-        person = self._visible_person()
         stints = self.get_serializer(data=request.data)
         if not stints.is_valid():
             raise PartyLeadershipError(
-                person.id, self._messages(stints.errors), status.HTTP_400_BAD_REQUEST
+                request.data.get("personId"),
+                self._messages(stints.errors),
+                status.HTTP_400_BAD_REQUEST,
             )
-        self._save(stints, person)
+        try:
+            person = stints.save()
+        except DjangoValidationError as e:
+            person_id = stints.validated_data["person"].id
+            raise PartyLeadershipError(
+                person_id, e.messages, status.HTTP_409_CONFLICT
+            ) from e
         career = self.get_serializer(self._career(person))
         return Response(career.data, status=status.HTTP_201_CREATED)
 
@@ -101,7 +108,7 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
            A person id that is not a number answers 400, because the object
            lookup provided by DRF cannot validate the path parameter.
         """
-        career = self._career(self._visible_person())
+        career = self._career(self.get_object())
         return Response(self.get_serializer(career).data)
 
     def get_serializer_class(self):
@@ -114,19 +121,30 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
         """Select the current stint rows to list, or the people to address.
 
         :meth:`list` takes the current stints of the people the user may see,
-        one row per stint and timeline. :meth:`retrieve` and :meth:`create`
-        address any person; :meth:`_visible_person` answers 403 for a person
-        the user may not see, rather than 404.
+        one row per stint and timeline. :meth:`retrieve` addresses any person
+        through the same query as :class:`AllowedPersonField`;
+        :meth:`get_object` answers 403 for a person the user may not see,
+        rather than 404.
         """
-        if self.action != "list":
-            return Person.objects.select_related("country__user_settings")
+        if self.action == "list":
+            return self._list_queryset(self._visible_stints())
+        return PersonService.queryset.all()
 
+    def get_object(self):
+        """Get the person addressed by the URL, if the user may see them."""
+        path = PartyLeadershipPath(data={"person": self.kwargs["pk"]})
+        path.is_valid(raise_exception=True)
+        person = super().get_object()
+        PersonService.check_access(self.request.user, person)
+        return person
+
+    def _visible_stints(self) -> QuerySet:
         stints = PartyLeadershipStint.objects.all()
-        if not self.request.user.is_superuser:
-            stints = stints.filter(
-                subject__person__country__user_settings__user=self.request.user
-            )
-        return self._list_queryset(stints)
+        if self.request.user.is_superuser:
+            return stints
+        return stints.filter(
+            subject__person__country__user_settings__user=self.request.user
+        )
 
     def _list_queryset(self, stints: QuerySet) -> QuerySet:
         filters = PartyLeadershipFilter(data=self.request.query_params)
@@ -160,42 +178,8 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
         leader_of = self._stint_rows(person.leadership_stints)
         return {"id": person.id, "name": person.name, "leader_of": leader_of}
 
-    @staticmethod
-    def _save(stints: PartyLeadershipCreateSerializer, person: Person) -> None:
-        try:
-            stints.save(person=person)
-        except DjangoValidationError as e:
-            raise PartyLeadershipError(
-                person.id, e.messages, status.HTTP_409_CONFLICT
-            ) from e
 
-    def _visible_person(self) -> Person:
-        person = get_object_or_404(self.get_queryset(), pk=self._person_id())
-        user = self.request.user
-        if user.is_superuser or person.country.user_settings.user_id == user.id:
-            return person
-        raise PermissionDenied
-
-    def _person_id(self) -> int:
-        path = PartyLeadershipPath(data={"person": self.kwargs["pk"]})
-        path.is_valid(raise_exception=True)
-        return path.validated_data["person"]
-
-
-class PartyLeadershipRouter(routers.SimpleRouter):
-    """`POST` addresses a person, so the detail route maps it to `create`."""
-
-    list_route, dynamic_list, detail_route, dynamic_detail = routers.SimpleRouter.routes
-
-    routes = [
-        list_route._replace(mapping={"get": "list"}),
-        dynamic_list,
-        detail_route._replace(mapping={"get": "retrieve", "post": "create"}),
-        dynamic_detail,
-    ]
-
-
-router = PartyLeadershipRouter()
+router = routers.SimpleRouter()
 router.register(
     "person/party-leadership", PartyLeadershipViewSet, basename="party-leadership"
 )

@@ -7,6 +7,7 @@ from common.models import PartyLeadership, PartyLeadershipStint, Person
 from ._base import LCCModelSerializer
 from ._institution import AllowedTimelineField
 from ._party_position import AllowedPartyField
+from ._person import AllowedPersonField
 from ._timeline import (
     validate_current_settings_timeline,
     validate_time_frame_interval,
@@ -121,26 +122,24 @@ class PartyLeadershipStintInputSerializer(LCCModelSerializer):
 class PartyLeadershipCreateSerializer(PartyLeadershipDetailSerializer):
     """Serialize multiple leadership stints to be added to a person's career.
 
-    The request body is a bare list of stints, while the response is the
-    person as shown by :class:`PartyLeadershipDetailSerializer`. The list is
-    therefore validated as the write-only ``stints`` field. The person is not
-    part of the body: it must be passed to ``save`` as ``person``.
+    The request body names the person as ``personId`` and the stints to add
+    as ``stints``, while the response is the person as shown by
+    :class:`PartyLeadershipDetailSerializer`. The input fields are therefore
+    write-only. The person is checked first: see :class:`AllowedPersonField`.
 
     .. note::
-       ``create`` returns the person as it was passed to ``save``, while the
-       response is built from the person's career dict. Serialize that dict
-       rather than reading ``data`` after ``save``.
+       ``create`` returns the person, while the response is built from the
+       person's career dict. Serialize that dict rather than reading ``data``
+       after ``save``.
     """
 
+    person_id = AllowedPersonField(source="person", write_only=True)
     stints = PartyLeadershipStintInputSerializer(
         many=True, allow_empty=False, write_only=True
     )
 
     class Meta(PartyLeadershipDetailSerializer.Meta):
-        fields = [*PartyLeadershipDetailSerializer.Meta.fields, "stints"]
-
-    def to_internal_value(self, data):
-        return super().to_internal_value({"stints": data})
+        fields = ["person_id", *PartyLeadershipDetailSerializer.Meta.fields, "stints"]
 
     def create(self, validated_data):
         """Record the stints for the person in a single leadership record.
@@ -148,8 +147,7 @@ class PartyLeadershipCreateSerializer(PartyLeadershipDetailSerializer):
         The leadership record is created along with the first stint of the
         person.
 
-        :param validated_data: The validated ``stints`` and the ``person``
-            passed to ``save``.
+        :param validated_data: The validated ``person`` and ``stints``.
         :returns: The person the stints were added to.
         :raises django.core.exceptions.ValidationError: If a stint conflicts
             with the time frames already recorded; stints saved before it are
