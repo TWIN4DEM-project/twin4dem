@@ -46,3 +46,7 @@ class OfficeSpan(TimeFrameModel):
         role = self.role or self.UNSPECIFIED_ROLE
         head = "*" if self.is_head else ""
         return f"{head}{role} {base}"
+
+    def _conflicts_with_own_frame(self, other: TimeFrameModel) -> bool:
+        # a person may hold several offices at the same time
+        return False

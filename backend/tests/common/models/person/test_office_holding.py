@@ -54,3 +54,27 @@ def test_senator_office_span(test_person, senat, dt, django_assert_max_num_queri
 
     assert len(person_spans) == 1
     assert person_spans[0] == span
+
+
+def test_person_can_hold_offices_sequentially(test_person, cabinet, senat, dt):
+    holding = OfficeHolding.objects.create(person=test_person)
+    minister = holding.spans.occupy(
+        holding, valid_from=dt(2000), valid_to=dt(2010), institution=cabinet
+    )
+    senator = holding.spans.occupy(
+        holding, valid_from=dt(2010), valid_to=dt(2020), institution=senat
+    )
+
+    assert list(holding.spans.order_by("valid_from")) == [minister, senator]
+
+
+def test_person_can_hold_two_offices_simultaneously(test_person, cabinet, senat, dt):
+    holding = OfficeHolding.objects.create(person=test_person)
+    minister = holding.spans.occupy(
+        holding, valid_from=dt(2000), valid_to=dt(2010), institution=cabinet
+    )
+    senator = holding.spans.occupy(
+        holding, valid_from=dt(2005), valid_to=dt(2015), institution=senat
+    )
+
+    assert list(holding.spans.order_by("valid_from")) == [minister, senator]
