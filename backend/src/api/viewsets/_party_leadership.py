@@ -44,11 +44,12 @@ class PartyLeadershipPath(serializers.Serializer):
 
 class PartyLeadershipViewSet(viewsets.GenericViewSet):
     permission_classes = [permissions.IsAuthenticated]
-    http_method_names = ["get", "head", "post"]
+    http_method_names = ["get", "head", "post", "put"]
     action_serializers = {
         "list": PartyLeadershipListSerializer,
         "retrieve": PartyLeadershipDetailSerializer,
         "create": PartyLeadershipCreateSerializer,
+        "update": PartyLeadershipCreateSerializer,
     }
 
     @classmethod
@@ -76,22 +77,29 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
            complex model validation constraints, a 409 is returned. Both responses carry
            the person's ID and a message with every error.
         """
-        stints = self.get_serializer(data=request.data)
-        if not stints.is_valid():
-            raise PartyLeadershipError(
-                request.data.get("personId"),
-                self._messages(stints.errors),
-                status.HTTP_400_BAD_REQUEST,
-            )
-        try:
-            person = stints.save()
-        except DjangoValidationError as e:
-            person_id = stints.validated_data["person"].id
-            raise PartyLeadershipError(
-                person_id, e.messages, status.HTTP_409_CONFLICT
-            ) from e
-        career = self.get_serializer(self._career(person))
-        return Response(career.data, status=status.HTTP_201_CREATED)
+        serializer = self._validate(request.data)
+        return Response(self._save(serializer), status=status.HTTP_201_CREATED)
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        """Replace the leadership stints of a person.
+
+        The person is the one in the URL: the ``personId`` of the request body
+        is overridden by it. The response is the same as for :meth:`create`,
+        but with a 202 status.
+
+        .. note::
+           The previous stints are deleted before the new ones are added, so
+           the new stints may occupy the time frames of the old ones. Any
+           error aborts the transaction, so the person keeps the previous
+           stints.
+        """
+        person = self.get_object()
+        person.leadership_stints.delete()
+        data = {**request.data, "personId": person.id}
+        serializer = self._validate(data)
+        career = self._save(serializer)
+        return Response(career, status=status.HTTP_202_ACCEPTED)
 
     def list(self, request, *args, **kwargs):
         rows = self.filter_queryset(self.get_queryset())
@@ -174,6 +182,26 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
             person_id=F("subject__person_id"),
             person_name=F("subject__person__name"),
         )
+
+    def _validate(self, data: dict) -> PartyLeadershipCreateSerializer:
+        result = self.get_serializer(data=data)
+        if not result.is_valid():
+            raise PartyLeadershipError(
+                data.get("personId"),
+                self._messages(result.errors),
+                status.HTTP_400_BAD_REQUEST,
+            )
+        return result
+
+    def _save(self, input_serializer: PartyLeadershipCreateSerializer) -> dict:
+        try:
+            person = input_serializer.save()
+        except DjangoValidationError as e:
+            person_id = input_serializer.validated_data["person"].id
+            raise PartyLeadershipError(
+                person_id, e.messages, status.HTTP_409_CONFLICT
+            ) from e
+        return self.get_serializer(self._career(person)).data
 
     def _career(self, person: Person) -> dict:
         leader_of = self._stint_rows(person.leadership_stints)

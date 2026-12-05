@@ -23,17 +23,12 @@ def post() -> Callable[..., HttpResponse]:
     return _
 
 
-def _body(party, **fields) -> dict:
-    """A leadership stint as sent to the API, unbounded and on all timelines."""
-    return {"partyId": party.id, **fields}
-
-
 @pytest.mark.parametrize("fields", [{}, {"timelineIds": None}], ids=["omitted", "null"])
 def test_create_stint_on_all_timelines(
-    admin_client, test_person_one, majority_party, post, fields
+    admin_client, test_person_one, majority_party, post, fields, make_stint_body
 ):
     actual = post(
-        admin_client, test_person_one.id, _body(majority_party, **fields)
+        admin_client, test_person_one.id, make_stint_body(majority_party, **fields)
     ).json()
 
     [row] = actual["leaderOf"]
@@ -47,11 +42,14 @@ def test_create_stint_on_timelines(
     default_timeline,
     alternate_timeline,
     post,
+    make_stint_body,
 ):
     actual = post(
         admin_client,
         test_person_one.id,
-        _body(majority_party, timelineIds=[default_timeline.id, alternate_timeline.id]),
+        make_stint_body(
+            majority_party, timelineIds=[default_timeline.id, alternate_timeline.id]
+        ),
     ).json()
 
     assert [row["timeline"] for row in actual["leaderOf"]] == [
@@ -60,11 +58,13 @@ def test_create_stint_on_timelines(
     ]
 
 
-def test_create_bounded_stint(admin_client, test_person_one, majority_party, post, dt):
+def test_create_bounded_stint(
+    admin_client, test_person_one, majority_party, post, dt, make_stint_body
+):
     actual = post(
         admin_client,
         test_person_one.id,
-        _body(
+        make_stint_body(
             majority_party, validFrom=dt(2010).isoformat(), validTo=dt(2020).isoformat()
         ),
     ).json()
@@ -77,7 +77,13 @@ def test_create_bounded_stint(admin_client, test_person_one, majority_party, pos
 
 
 def test_create_returns_all_stints_of_the_person(
-    admin_client, test_person_one, majority_party, make_party_leader, post, dt
+    admin_client,
+    test_person_one,
+    majority_party,
+    make_party_leader,
+    post,
+    dt,
+    make_stint_body,
 ):
     existing = make_party_leader(
         test_person_one, majority_party, valid_from=dt(2000), valid_to=dt(2010)
@@ -86,7 +92,7 @@ def test_create_returns_all_stints_of_the_person(
     actual = post(
         admin_client,
         test_person_one.id,
-        _body(majority_party, validFrom=dt(2010).isoformat()),
+        make_stint_body(majority_party, validFrom=dt(2010).isoformat()),
     ).json()
 
     created = test_person_one.leadership_stints.exclude(pk=existing.pk).get()
@@ -97,13 +103,13 @@ def test_create_returns_all_stints_of_the_person(
 
 
 def test_create_two_requests_share_one_leadership_record(
-    admin_client, test_person_one, majority_party, post, dt
+    admin_client, test_person_one, majority_party, post, dt, make_stint_body
 ):
     for year in (2000, 2010):
         post(
             admin_client,
             test_person_one.id,
-            _body(
+            make_stint_body(
                 majority_party,
                 validFrom=dt(year).isoformat(),
                 validTo=dt(year + 10).isoformat(),
@@ -113,20 +119,30 @@ def test_create_two_requests_share_one_leadership_record(
     assert test_person_one.party_leadership.count() == 1
 
 
-def test_create_inexistent_person_returns_404(admin_client, majority_party, post, dt):
-    response = post(admin_client, -1, _body(majority_party))
+def test_create_inexistent_person_returns_404(
+    admin_client, majority_party, post, dt, make_stint_body
+):
+    response = post(admin_client, -1, make_stint_body(majority_party))
 
     assert response.status_code == 404
 
 
-def test_create_missing_person_returns_400(admin_client, majority_party, post, dt):
-    response = post(admin_client, None, _body(majority_party))
+def test_create_missing_person_returns_400(
+    admin_client, majority_party, post, dt, make_stint_body
+):
+    response = post(admin_client, None, make_stint_body(majority_party))
 
     assert response.status_code == 404
 
 
 def test_create_overlapping_stint_409(
-    admin_client, test_person_one, majority_party, make_party_leader, post, dt
+    admin_client,
+    test_person_one,
+    majority_party,
+    make_party_leader,
+    post,
+    dt,
+    make_stint_body,
 ):
     make_party_leader(
         test_person_one, majority_party, valid_from=dt(2000), valid_to=dt(2010)
@@ -135,7 +151,7 @@ def test_create_overlapping_stint_409(
     response = post(
         admin_client,
         test_person_one.id,
-        _body(
+        make_stint_body(
             majority_party, validFrom=dt(2009).isoformat(), validTo=dt(2011).isoformat()
         ),
     )
@@ -150,30 +166,38 @@ def test_create_overlapping_stint_409(
 
 
 def test_create_conflicting_stints_in_one_request_409(
-    admin_client, test_person_one, majority_party, post
+    admin_client, test_person_one, majority_party, post, make_stint_body
 ):
     response = post(
-        admin_client, test_person_one.id, _body(majority_party), _body(majority_party)
+        admin_client,
+        test_person_one.id,
+        make_stint_body(majority_party),
+        make_stint_body(majority_party),
     )
 
     assert response.status_code == 409
 
 
 def test_create_conflicting_request_saves_nothing(
-    admin_client, test_person_one, majority_party, post
+    admin_client, test_person_one, majority_party, post, make_stint_body
 ):
-    post(admin_client, test_person_one.id, _body(majority_party), _body(majority_party))
+    post(
+        admin_client,
+        test_person_one.id,
+        make_stint_body(majority_party),
+        make_stint_body(majority_party),
+    )
 
     assert not test_person_one.leadership_stints.exists()
 
 
 def test_create_stint_ending_before_start_400(
-    admin_client, test_person_one, majority_party, post, dt
+    admin_client, test_person_one, majority_party, post, dt, make_stint_body
 ):
     response = post(
         admin_client,
         test_person_one.id,
-        _body(
+        make_stint_body(
             majority_party, validFrom=dt(2020).isoformat(), validTo=dt(2010).isoformat()
         ),
     )
@@ -186,12 +210,12 @@ def test_create_stint_ending_before_start_400(
 
 
 def test_create_reports_every_invalid_stint_400(
-    admin_client, test_person_one, majority_party, post, dt
+    admin_client, test_person_one, majority_party, post, dt, make_stint_body
 ):
     response = post(
         admin_client,
         test_person_one.id,
-        _body(
+        make_stint_body(
             majority_party, validFrom=dt(2020).isoformat(), validTo=dt(2010).isoformat()
         ),
         {"partyId": 0},
@@ -205,14 +229,19 @@ def test_create_reports_every_invalid_stint_400(
 
 
 def test_create_stint_on_timeline_of_other_settings_400(
-    admin_client, test_person_one, majority_party, test_user_settings, post
+    admin_client,
+    test_person_one,
+    majority_party,
+    test_user_settings,
+    post,
+    make_stint_body,
 ):
     timeline = VirtualTimeline.objects.get(user_settings=test_user_settings)
 
     response = post(
         admin_client,
         test_person_one.id,
-        _body(majority_party, timelineIds=[timeline.id]),
+        make_stint_body(majority_party, timelineIds=[timeline.id]),
     )
 
     assert response.status_code == 400
@@ -232,8 +261,10 @@ def test_create_empty_list_400(admin_client, test_person_one, post):
     }
 
 
-def test_create_party_of_other_user_400(user_client, user_person, majority_party, post):
-    response = post(user_client, user_person.id, _body(majority_party))
+def test_create_party_of_other_user_400(
+    user_client, user_person, majority_party, post, make_stint_body
+):
+    response = post(user_client, user_person.id, make_stint_body(majority_party))
 
     assert response.status_code == 400
     assert response.json() == {
@@ -242,27 +273,31 @@ def test_create_party_of_other_user_400(user_client, user_person, majority_party
     }
 
 
-def test_create_anonymous_401(client, test_person_one, majority_party, post):
-    response = post(client, test_person_one.id, _body(majority_party))
+def test_create_anonymous_401(
+    client, test_person_one, majority_party, post, make_stint_body
+):
+    response = post(client, test_person_one.id, make_stint_body(majority_party))
 
     assert response.status_code == 401
 
 
-def test_create_unknown_person_404(admin_client, majority_party, post):
-    response = post(admin_client, 0, _body(majority_party))
+def test_create_unknown_person_404(admin_client, majority_party, post, make_stint_body):
+    response = post(admin_client, 0, make_stint_body(majority_party))
 
     assert response.status_code == 404
 
 
 def test_create_regular_user_another_users_person_403(
-    user_client, test_person_one, majority_party, post
+    user_client, test_person_one, majority_party, post, make_stint_body
 ):
-    response = post(user_client, test_person_one.id, _body(majority_party))
+    response = post(user_client, test_person_one.id, make_stint_body(majority_party))
 
     assert response.status_code == 403
 
 
-def test_create_regular_user_own_person_201(user_client, user_person, user_party, post):
-    response = post(user_client, user_person.id, _body(user_party))
+def test_create_regular_user_own_person_201(
+    user_client, user_person, user_party, post, make_stint_body
+):
+    response = post(user_client, user_person.id, make_stint_body(user_party))
 
     assert response.status_code == 201
