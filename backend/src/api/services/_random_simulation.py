@@ -3,9 +3,6 @@ from random import choice, randint, random
 
 from django.db.models import Q
 
-from api.services._base import SimulationBuilder
-from api.services._random import random_gauss, random_frequency
-from api.services._weights import equal_weights
 from common.party_seats import party_seats
 from common.models import (
     Minister,
@@ -23,6 +20,9 @@ from common.models import (
     CourtPayload,
     SimulationInstitution,
 )
+from ._base import SimulationBuilder
+from ._random import random_gauss, random_frequency
+from ._weights import equal_weights
 
 DEFAULT_PARLIAMENT_SIZE = 100
 DEFAULT_COURT_SIZE = 5

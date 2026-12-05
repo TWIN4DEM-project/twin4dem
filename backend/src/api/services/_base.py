@@ -1,7 +1,6 @@
 from abc import ABCMeta, abstractmethod
 from random import randint, sample
 
-from api.serializers import SimulationSerializer
 from common.models import (
     UserSettings,
     SimulationInstitution,
@@ -61,7 +60,7 @@ class SimulationBuilder(metaclass=ABCMeta):
         )
         return seat
 
-    def create(self, serializer: SimulationSerializer) -> Simulation:
+    def create(self, serializer) -> Simulation:
         self._simulation = serializer.save(
             user_settings=self._user_settings,
             country=self._get_country(),
