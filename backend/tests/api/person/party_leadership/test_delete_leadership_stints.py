@@ -67,12 +67,20 @@ def test_delete_unknown_person_404(admin_client, delete):
     response = delete(admin_client, 0)
 
     assert response.status_code == 404
+    assert response.json() == {
+        "personId": 0,
+        "message": "No Person matches the given query.",
+    }
 
 
 def test_delete_anonymous_401(client, test_person_one, delete):
     response = delete(client, test_person_one.id)
 
     assert response.status_code == 401
+    assert response.json() == {
+        "personId": test_person_one.id,
+        "message": "Authentication credentials were not provided.",
+    }
 
 
 def test_delete_regular_user_another_users_person_403(
@@ -83,6 +91,10 @@ def test_delete_regular_user_another_users_person_403(
     response = delete(user_client, test_person_one.id)
 
     assert response.status_code == 403
+    assert response.json() == {
+        "personId": test_person_one.id,
+        "message": "You do not have permission to perform this action.",
+    }
     assert test_person_one.leadership_stints.exists()
 
 
