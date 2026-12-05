@@ -12,7 +12,7 @@ from rest_framework import (
     viewsets,
 )
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 from api.serializers import (
@@ -275,19 +275,6 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
     def _career(self, person: Person) -> dict:
         leader_of = self._stint_rows(person.leadership_stints)
         return {"id": person.id, "name": person.name, "leader_of": leader_of}
-
-    def _visible_person(self) -> Person:
-        people = Person.objects.select_related("country__user_settings")
-        person = get_object_or_404(people, pk=self._person_id())
-        user = self.request.user
-        if user.is_superuser or person.country.user_settings.user_id == user.id:
-            return person
-        raise PermissionDenied
-
-    def _person_id(self) -> int:
-        path = PartyLeadershipPath(data={"person": self.kwargs["pk"]})
-        path.is_valid(raise_exception=True)
-        return path.validated_data["person"]
 
 
 router = routers.SimpleRouter()
