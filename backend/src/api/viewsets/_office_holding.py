@@ -12,6 +12,7 @@ from rest_framework import (
     status,
     viewsets,
 )
+from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
@@ -168,6 +169,21 @@ class OfficeHoldingViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
            reuses it.
         """
         instance.office_spans.delete()
+
+    @action(detail=True, methods=["delete"], url_path=r"(?P<office>[^/.]+)")
+    def destroy_office(self, request, *args, **kwargs):
+        """Delete one office of a person.
+
+        The response is 204 without a body. The person and their other offices
+        are kept.
+
+        .. note::
+           The office is looked up among the offices of the person in the URL,
+           so the ID of an office that belongs to another person answers 404.
+        """
+        person = self.get_object()
+        get_object_or_404(person.office_spans, pk=kwargs["office"]).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def _validate(self, data: dict) -> OfficeHoldingCreateSerializer:
         serializer = self.get_serializer(data=data)
