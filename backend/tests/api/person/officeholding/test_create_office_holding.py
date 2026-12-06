@@ -2,7 +2,7 @@ import pytest
 from django.http import HttpResponse
 from django.urls import reverse
 
-from common.models import Institution, VirtualTimeline
+from common.models import VirtualTimeline
 
 pytestmark = pytest.mark.django_db
 
@@ -12,65 +12,66 @@ def _post(client, **body) -> HttpResponse:
     return client.post(url, body, content_type="application/json")
 
 
-def _office(institution: Institution, **fields) -> dict:
-    return {"institutionId": institution.id, **fields}
-
-
-def _offices(response: HttpResponse) -> list[dict]:
-    [holder] = response.json()
-    return holder["offices"]
-
-
 @pytest.mark.parametrize("fields", [{}, {"timelineIds": None}], ids=["omitted", "null"])
 def test_create_office_on_all_timelines(
-    admin_client, test_person_one, government, fields
+    admin_client, test_person_one, government, fields, make_office_body, read_offices
 ):
     response = _post(
         admin_client,
         personId=test_person_one.id,
-        offices=[_office(government, **fields)],
+        offices=[make_office_body(government, **fields)],
     )
 
-    [office] = _offices(response)
+    [office] = read_offices(response)
     assert office["timeline"] == "*"
 
 
 def test_create_office_on_two_timelines(
-    admin_client, test_person_one, government, default_timeline, alternate_timeline
+    admin_client,
+    test_person_one,
+    government,
+    default_timeline,
+    alternate_timeline,
+    make_office_body,
+    read_offices,
 ):
     response = _post(
         admin_client,
         personId=test_person_one.id,
         offices=[
-            _office(
+            make_office_body(
                 government, timelineIds=[default_timeline.id, alternate_timeline.id]
             )
         ],
     )
 
-    assert [office["timeline"] for office in _offices(response)] == [
+    assert [office["timeline"] for office in read_offices(response)] == [
         "default",
         "alternate",
     ]
 
 
-def test_create_office_with_role_and_head(admin_client, test_person_one, government):
+def test_create_office_with_role_and_head(
+    admin_client, test_person_one, government, make_office_body, read_offices
+):
     response = _post(
         admin_client,
         personId=test_person_one.id,
-        offices=[_office(government, role="Prime Minister", isHead=True)],
+        offices=[make_office_body(government, role="Prime Minister", isHead=True)],
     )
 
-    [office] = _offices(response)
+    [office] = read_offices(response)
     assert (office["role"], office["isHead"]) == ("Prime Minister", True)
 
 
-def test_create_office_saves_dates(admin_client, test_person_one, government, dt):
+def test_create_office_saves_dates(
+    admin_client, test_person_one, government, dt, make_office_body
+):
     _post(
         admin_client,
         personId=test_person_one.id,
         offices=[
-            _office(
+            make_office_body(
                 government, validFrom=dt(2010).isoformat(), validTo=dt(2020).isoformat()
             )
         ],
@@ -81,37 +82,50 @@ def test_create_office_saves_dates(admin_client, test_person_one, government, dt
 
 
 def test_create_overlapping_offices(
-    admin_client, test_person_one, government, parliament, dt
+    admin_client,
+    test_person_one,
+    government,
+    parliament,
+    dt,
+    make_office_body,
+    read_offices,
 ):
     response = _post(
         admin_client,
         personId=test_person_one.id,
         offices=[
-            _office(government, validFrom=dt(2000).isoformat()),
-            _office(parliament, validFrom=dt(2005).isoformat()),
+            make_office_body(government, validFrom=dt(2000).isoformat()),
+            make_office_body(parliament, validFrom=dt(2005).isoformat()),
         ],
     )
 
-    assert [office["institutionId"] for office in _offices(response)] == [
+    assert [office["institutionId"] for office in read_offices(response)] == [
         government.id,
         parliament.id,
     ]
 
 
 def test_create_sequential_offices_on_one_timeline(
-    admin_client, test_person_one, government, parliament, default_timeline, dt
+    admin_client,
+    test_person_one,
+    government,
+    parliament,
+    default_timeline,
+    dt,
+    make_office_body,
+    read_offices,
 ):
     response = _post(
         admin_client,
         personId=test_person_one.id,
         offices=[
-            _office(
+            make_office_body(
                 government,
                 timelineIds=[default_timeline.id],
                 validFrom=dt(2000).isoformat(),
                 validTo=dt(2010).isoformat(),
             ),
-            _office(
+            make_office_body(
                 parliament,
                 timelineIds=[default_timeline.id],
                 validFrom=dt(2010).isoformat(),
@@ -120,58 +134,93 @@ def test_create_sequential_offices_on_one_timeline(
         ],
     )
 
-    assert [office["institutionId"] for office in _offices(response)] == [
+    assert [office["institutionId"] for office in read_offices(response)] == [
         government.id,
         parliament.id,
     ]
 
 
 def test_create_returns_offices_of_earlier_requests(
-    admin_client, test_person_one, government, parliament
+    admin_client,
+    test_person_one,
+    government,
+    parliament,
+    make_office_body,
+    read_offices,
 ):
-    _post(admin_client, personId=test_person_one.id, offices=[_office(government)])
-
-    response = _post(
-        admin_client, personId=test_person_one.id, offices=[_office(parliament)]
+    _post(
+        admin_client,
+        personId=test_person_one.id,
+        offices=[make_office_body(government)],
     )
 
-    assert [office["institutionId"] for office in _offices(response)] == [
+    response = _post(
+        admin_client,
+        personId=test_person_one.id,
+        offices=[make_office_body(parliament)],
+    )
+
+    assert [office["institutionId"] for office in read_offices(response)] == [
         government.id,
         parliament.id,
     ]
 
 
 def test_create_two_requests_share_one_office_holding(
-    admin_client, test_person_one, government, parliament
+    admin_client, test_person_one, government, parliament, make_office_body
 ):
-    _post(admin_client, personId=test_person_one.id, offices=[_office(government)])
-    _post(admin_client, personId=test_person_one.id, offices=[_office(parliament)])
+    _post(
+        admin_client,
+        personId=test_person_one.id,
+        offices=[make_office_body(government)],
+    )
+    _post(
+        admin_client,
+        personId=test_person_one.id,
+        offices=[make_office_body(parliament)],
+    )
 
     assert test_person_one.offices.count() == 1
 
 
 def test_create_two_people_in_one_institution(
-    admin_client, test_person_one, test_person_two, government
+    admin_client, test_person_one, test_person_two, government, make_office_body
 ):
-    _post(admin_client, personId=test_person_one.id, offices=[_office(government)])
+    _post(
+        admin_client,
+        personId=test_person_one.id,
+        offices=[make_office_body(government)],
+    )
 
     response = _post(
-        admin_client, personId=test_person_two.id, offices=[_office(government)]
+        admin_client,
+        personId=test_person_two.id,
+        offices=[make_office_body(government)],
     )
 
     assert response.status_code == 201
 
 
 def test_create_offices_in_every_branch(
-    admin_client, test_person_one, government, parliament, court
+    admin_client,
+    test_person_one,
+    government,
+    parliament,
+    court,
+    make_office_body,
+    read_offices,
 ):
     response = _post(
         admin_client,
         personId=test_person_one.id,
-        offices=[_office(government), _office(parliament), _office(court)],
+        offices=[
+            make_office_body(government),
+            make_office_body(parliament),
+            make_office_body(court),
+        ],
     )
 
-    assert [office["institutionId"] for office in _offices(response)] == [
+    assert [office["institutionId"] for office in read_offices(response)] == [
         government.id,
         parliament.id,
         court.id,
@@ -179,32 +228,37 @@ def test_create_offices_in_every_branch(
 
 
 def test_create_two_heads_of_one_institution(
-    admin_client, test_person_one, test_person_two, government
+    admin_client, test_person_one, test_person_two, government, make_office_body
 ):
     _post(
         admin_client,
         personId=test_person_one.id,
-        offices=[_office(government, isHead=True)],
+        offices=[make_office_body(government, isHead=True)],
     )
 
     response = _post(
         admin_client,
         personId=test_person_two.id,
-        offices=[_office(government, isHead=True)],
+        offices=[make_office_body(government, isHead=True)],
     )
 
     assert response.status_code == 201
 
 
 def test_create_response_equals_get(
-    admin_client, test_person_one, government, parliament, default_timeline
+    admin_client,
+    test_person_one,
+    government,
+    parliament,
+    default_timeline,
+    make_office_body,
 ):
     response = _post(
         admin_client,
         personId=test_person_one.id,
         offices=[
-            _office(government, role="Prime Minister", isHead=True),
-            _office(parliament, timelineIds=[default_timeline.id]),
+            make_office_body(government, role="Prime Minister", isHead=True),
+            make_office_body(parliament, timelineIds=[default_timeline.id]),
         ],
     )
 
@@ -215,13 +269,13 @@ def test_create_response_equals_get(
 
 
 def test_create_office_ending_before_start_400(
-    admin_client, test_person_one, government, dt
+    admin_client, test_person_one, government, dt, make_office_body
 ):
     response = _post(
         admin_client,
         personId=test_person_one.id,
         offices=[
-            _office(
+            make_office_body(
                 government, validFrom=dt(2020).isoformat(), validTo=dt(2010).isoformat()
             )
         ],
@@ -246,9 +300,11 @@ def test_create_unknown_institution_400(admin_client, test_person_one):
     }
 
 
-def test_create_institution_of_other_user_400(user_client, user_person, government):
+def test_create_institution_of_other_user_400(
+    user_client, user_person, government, make_office_body
+):
     response = _post(
-        user_client, personId=user_person.id, offices=[_office(government)]
+        user_client, personId=user_person.id, offices=[make_office_body(government)]
     )
 
     assert response.status_code == 400
@@ -259,14 +315,14 @@ def test_create_institution_of_other_user_400(user_client, user_person, governme
 
 
 def test_create_office_on_timeline_of_other_settings_400(
-    admin_client, test_person_one, government, test_user_settings
+    admin_client, test_person_one, government, test_user_settings, make_office_body
 ):
     timeline = VirtualTimeline.objects.get(user_settings=test_user_settings)
 
     response = _post(
         admin_client,
         personId=test_person_one.id,
-        offices=[_office(government, timelineIds=[timeline.id])],
+        offices=[make_office_body(government, timelineIds=[timeline.id])],
     )
 
     assert response.status_code == 400
@@ -289,13 +345,13 @@ def test_create_without_offices_400(admin_client, test_person_one, offices, mess
 
 
 def test_create_reports_every_invalid_office_400(
-    admin_client, test_person_one, government, dt
+    admin_client, test_person_one, government, dt, make_office_body
 ):
     response = _post(
         admin_client,
         personId=test_person_one.id,
         offices=[
-            _office(
+            make_office_body(
                 government, validFrom=dt(2020).isoformat(), validTo=dt(2010).isoformat()
             ),
             {"institutionId": 0},
@@ -309,8 +365,10 @@ def test_create_reports_every_invalid_office_400(
     }
 
 
-def test_create_person_id_not_a_number_400(admin_client, government):
-    response = _post(admin_client, personId="abc", offices=[_office(government)])
+def test_create_person_id_not_a_number_400(admin_client, government, make_office_body):
+    response = _post(
+        admin_client, personId="abc", offices=[make_office_body(government)]
+    )
 
     assert response.status_code == 400
     assert response.json() == {
@@ -320,43 +378,51 @@ def test_create_person_id_not_a_number_400(admin_client, government):
 
 
 def test_create_request_with_invalid_office_saves_nothing(
-    admin_client, test_person_one, government
+    admin_client, test_person_one, government, make_office_body
 ):
     _post(
         admin_client,
         personId=test_person_one.id,
-        offices=[_office(government), {"institutionId": 0}],
+        offices=[make_office_body(government), {"institutionId": 0}],
     )
 
     assert not test_person_one.office_spans.exists()
 
 
-def test_create_anonymous_401(client, test_person_one, government):
-    response = _post(client, personId=test_person_one.id, offices=[_office(government)])
+def test_create_anonymous_401(client, test_person_one, government, make_office_body):
+    response = _post(
+        client, personId=test_person_one.id, offices=[make_office_body(government)]
+    )
 
     assert response.status_code == 401
 
 
 @pytest.mark.parametrize("person", [{"personId": 0}, {}], ids=["unknown", "missing"])
-def test_create_person_not_found_404(admin_client, government, person):
-    response = _post(admin_client, **person, offices=[_office(government)])
+def test_create_person_not_found_404(
+    admin_client, government, person, make_office_body
+):
+    response = _post(admin_client, **person, offices=[make_office_body(government)])
 
     assert response.status_code == 404
 
 
 def test_create_regular_user_another_users_person_403(
-    user_client, test_person_one, user_cabinet
+    user_client, test_person_one, user_cabinet, make_office_body
 ):
     response = _post(
-        user_client, personId=test_person_one.id, offices=[_office(user_cabinet)]
+        user_client,
+        personId=test_person_one.id,
+        offices=[make_office_body(user_cabinet)],
     )
 
     assert response.status_code == 403
 
 
-def test_create_regular_user_own_person_201(user_client, user_person, user_cabinet):
+def test_create_regular_user_own_person_201(
+    user_client, user_person, user_cabinet, make_office_body
+):
     response = _post(
-        user_client, personId=user_person.id, offices=[_office(user_cabinet)]
+        user_client, personId=user_person.id, offices=[make_office_body(user_cabinet)]
     )
 
     assert response.status_code == 201

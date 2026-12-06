@@ -6,6 +6,7 @@ from django.db.models import F, QuerySet
 from django.utils import timezone
 from rest_framework import permissions, routers, serializers, status, viewsets
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
+from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 
 from api.serializers import (
@@ -13,11 +14,12 @@ from api.serializers import (
     OfficeHoldingListSerializer,
     OfficeHoldingSerializer,
 )
-from common.models import OfficeSpan
+from api.services import PersonService
+from common.models import OfficeSpan, Person
 
 
 class OfficeHoldingError(APIException):
-    """A request to add offices to a person is rejected.
+    """A request to change the offices of a person is rejected.
 
     The detail is the error body containing the person's ID and a message.
     """
@@ -38,7 +40,7 @@ class OfficeHoldingFilter(serializers.Serializer):
 class OfficeHoldingViewSet(viewsets.GenericViewSet):
     serializer_class = OfficeHoldingSerializer
     permission_classes = [permissions.IsAuthenticated]
-    http_method_names = ["get", "head", "post"]
+    http_method_names = ["get", "head", "post", "put"]
 
     @classmethod
     def _messages(cls, errors) -> list[str]:
@@ -51,7 +53,7 @@ class OfficeHoldingViewSet(viewsets.GenericViewSet):
     def get_serializer_class(self):
         if self.action == "list":
             return OfficeHoldingListSerializer
-        if self.action == "create":
+        if self.action in ("create", "update"):
             return OfficeHoldingCreateSerializer
         return super().get_serializer_class()
 
@@ -100,6 +102,16 @@ class OfficeHoldingViewSet(viewsets.GenericViewSet):
             timeline=F("timelines__label"),
         )
 
+    def get_object(self) -> Person:
+        """The person in the URL, if the user may see them.
+
+        The person is looked up directly, because :meth:`get_queryset` returns
+        office spans.
+        """
+        person = get_object_or_404(PersonService.queryset, pk=self.kwargs["pk"])
+        PersonService.check_access(self.request.user, person)
+        return person
+
     def list(self, request, *args, **kwargs):
         people = self._people_with_offices(self.filter_queryset(self.get_queryset()))
         return Response(self.get_serializer(people, many=True).data)
@@ -119,19 +131,37 @@ class OfficeHoldingViewSet(viewsets.GenericViewSet):
         The response is the same as :meth:`retrieve` after the request. All
         offices are saved in one transaction, so either all or none are added.
         """
-        serializer = self.get_serializer(data=request.data)
+        serializer = self._validate(request.data)
+        return Response(self._save(serializer), status=status.HTTP_201_CREATED)
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        """Replace the offices of the person in the URL.
+
+        The person in the URL wins over the ``personId`` of the body. The
+        response is the same as for :meth:`create`, but with a 202 status. The
+        old offices are deleted before the new ones are saved, in one
+        transaction, so a rejected request keeps the old offices.
+        """
+        person = self.get_object()
+        person.office_spans.delete()
+        serializer = self._validate({**request.data, "personId": person.id})
+        return Response(self._save(serializer), status=status.HTTP_202_ACCEPTED)
+
+    def _validate(self, data: dict) -> OfficeHoldingCreateSerializer:
+        serializer = self.get_serializer(data=data)
         if not serializer.is_valid():
             raise OfficeHoldingError(
-                request.data.get("personId"),
+                data.get("personId"),
                 self._messages(serializer.errors),
                 status.HTTP_400_BAD_REQUEST,
             )
+        return serializer
+
+    def _save(self, serializer: OfficeHoldingCreateSerializer):
         person = serializer.save()
         people = self._people_with_offices(self._office_rows(person.office_spans))
-        return Response(
-            OfficeHoldingSerializer(people, many=True).data,
-            status=status.HTTP_201_CREATED,
-        )
+        return OfficeHoldingSerializer(people, many=True).data
 
     @staticmethod
     def _people_with_offices(rows: QuerySet):
