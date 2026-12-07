@@ -4,7 +4,14 @@ from operator import itemgetter
 from django.db import transaction
 from django.db.models import F, QuerySet
 from django.utils import timezone
-from rest_framework import permissions, routers, serializers, status, viewsets
+from rest_framework import (
+    mixins,
+    permissions,
+    routers,
+    serializers,
+    status,
+    viewsets,
+)
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
@@ -37,10 +44,10 @@ class OfficeHoldingFilter(serializers.Serializer):
     institution = serializers.IntegerField(required=False)
 
 
-class OfficeHoldingViewSet(viewsets.GenericViewSet):
+class OfficeHoldingViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
     serializer_class = OfficeHoldingSerializer
     permission_classes = [permissions.IsAuthenticated]
-    http_method_names = ["get", "head", "post", "put"]
+    http_method_names = ["get", "head", "post", "put", "delete"]
 
     @classmethod
     def _messages(cls, errors) -> list[str]:
@@ -144,9 +151,23 @@ class OfficeHoldingViewSet(viewsets.GenericViewSet):
         transaction, so a rejected request keeps the old offices.
         """
         person = self.get_object()
-        person.office_spans.delete()
+        self.perform_destroy(person)
         serializer = self._validate({**request.data, "personId": person.id})
         return Response(self._save(serializer), status=status.HTTP_202_ACCEPTED)
+
+    def perform_destroy(self, instance: Person) -> None:
+        """Delete all offices of a person.
+
+        Serves both ``DELETE`` (through ``DestroyModelMixin.destroy``, which
+        answers 204 without a body) and :meth:`update`, which deletes the old
+        offices before saving the new ones.
+
+        .. warning::
+           The person is kept, overriding the mixin's default of deleting the
+           instance. The person's office holding is kept too, so :meth:`create`
+           reuses it.
+        """
+        instance.office_spans.delete()
 
     def _validate(self, data: dict) -> OfficeHoldingCreateSerializer:
         serializer = self.get_serializer(data=data)
