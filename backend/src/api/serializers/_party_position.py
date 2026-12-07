@@ -4,7 +4,6 @@ from rest_framework import serializers
 from rest_framework.settings import api_settings
 
 from common.models import (
-    Institution,
     Party,
     PartyPosition,
     PartyPositionTimeFrame,
@@ -12,7 +11,7 @@ from common.models import (
 
 from ._base import LCCModelSerializer
 from ._batch import BatchListSerializer
-from ._institution import AllowedTimelineField
+from ._institution import AllowedInstitutionField, AllowedTimelineField
 from ._timeline import (
     validate_current_settings_timeline,
     validate_time_frame_interval,
@@ -27,12 +26,8 @@ class AllowedPartyField(serializers.PrimaryKeyRelatedField):
         return Party.objects.filter(country__user_settings__user=user)
 
 
-class AllowedChamberField(serializers.PrimaryKeyRelatedField):
-    def get_queryset(self):
-        user = self.context["request"].user
-        if user.is_superuser:
-            return Institution.objects.all()
-        return Institution.objects.filter(kind__country__user_settings__user=user)
+class AllowedChamberField(AllowedInstitutionField):
+    """Any institution the user may see, used as the chamber of a party position."""
 
 
 class BasePartyPositionSerializer(LCCModelSerializer):

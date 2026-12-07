@@ -54,6 +54,14 @@ class AllowedInstitutionKindField(serializers.PrimaryKeyRelatedField):
         return InstitutionKind.objects.filter(country=country)
 
 
+class AllowedInstitutionField(serializers.PrimaryKeyRelatedField):
+    def get_queryset(self):
+        user = self.context["request"].user
+        if user.is_superuser:
+            return Institution.objects.all()
+        return Institution.objects.filter(kind__country__user_settings__user=user)
+
+
 class AllowedTimelineField(serializers.PrimaryKeyRelatedField):
     def get_queryset(self):
         user = self.context["request"].user
