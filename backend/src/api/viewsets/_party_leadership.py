@@ -11,6 +11,7 @@ from rest_framework import (
     status,
     viewsets,
 )
+from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.response import Response
 
@@ -44,9 +45,10 @@ class PartyLeadershipFilter(serializers.Serializer):
 
 
 class PartyLeadershipPath(serializers.Serializer):
-    """The person addressed by the detail route, taken from the URL path."""
+    """The person, and the stint if any, addressed by the route, from the URL path."""
 
     person = serializers.IntegerField()
+    stint = serializers.IntegerField(required=False)
 
 
 class PartyLeadershipViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
@@ -58,6 +60,8 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
         "create": PartyLeadershipCreateSerializer,
         "update": PartyLeadershipCreateSerializer,
     }
+    delete_actions = ("destroy", "destroy_stint")
+    delete_path_ids = {"pk": "personId", "stint": "leadershipStintId"}
 
     @classmethod
     def _messages(cls, errors) -> list[str]:
@@ -66,6 +70,10 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
         if isinstance(errors, list):
             return [message for error in errors for message in cls._messages(error)]
         return [str(errors)]
+
+    @staticmethod
+    def _path_id(value: str) -> int | str:
+        return int(value) if value.isdecimal() else value
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):
@@ -122,6 +130,46 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
         """
         instance.leadership_stints.delete()
 
+    @action(detail=True, methods=["delete"], url_path=r"(?P<stint>[^/.]+)")
+    def destroy_stint(self, request, *args, **kwargs):
+        """Delete one leadership stint of a person.
+
+        The response is 204 without a body. An unknown person ID returns 404
+        and a person ID that the current user should not have access to returns
+        403, as for :meth:`retrieve`.
+
+        .. note::
+           The stint is looked up among the stints of the person in the URL, so
+           the ID of a stint that belongs to another person answers 404. A stint
+           ID that is not a number answers 400, like the person ID.
+        """
+        person = self.get_object()
+        get_object_or_404(person.leadership_stints, pk=kwargs["stint"]).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def handle_exception(self, exc):
+        """Report failures of the delete actions with the IDs from the URL.
+
+        The body holds ``personId``, ``leadershipStintId`` (for a single stint
+        only) and a ``message`` with every error, like :class:`PartyLeadershipError`.
+        The status code and headers are those chosen by DRF.
+
+        .. note::
+           The failures are rewritten here rather than in the actions because
+           authentication and path errors happen before an action runs. An
+           ID that is not a number is reported as it was sent.
+        """
+        response = super().handle_exception(exc)
+        if self.action in self.delete_actions:
+            ids = {
+                name: self._path_id(self.kwargs[kwarg])
+                for kwarg, name in self.delete_path_ids.items()
+                if kwarg in self.kwargs
+            }
+            message = " ".join(self._messages(response.data))
+            response.data = {**ids, "message": message}
+        return response
+
     def list(self, request, *args, **kwargs):
         rows = self.filter_queryset(self.get_queryset())
         return Response(self.get_serializer(rows, many=True).data)
@@ -162,7 +210,7 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
 
     def get_object(self):
         """Get the person addressed by the URL, if the user may see them."""
-        path = PartyLeadershipPath(data={"person": self.kwargs["pk"]})
+        path = PartyLeadershipPath(data={**self.kwargs, "person": self.kwargs["pk"]})
         path.is_valid(raise_exception=True)
         person = super().get_object()
         PersonService.check_access(self.request.user, person)
