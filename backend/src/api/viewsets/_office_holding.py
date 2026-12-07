@@ -134,7 +134,7 @@ class OfficeHoldingViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):
-        """Add offices to a person.
+        """Record offices that a person holds.
 
         The response is the same as :meth:`retrieve` after the request. All
         offices are saved in one transaction, so either all or none are added.
@@ -213,4 +213,6 @@ class OfficeHoldingViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
 
 
 router = routers.SimpleRouter()
-router.register("office-holding", OfficeHoldingViewSet, basename="office-holding")
+router.register(
+    "person/office-holding", OfficeHoldingViewSet, basename="office-holding"
+)
