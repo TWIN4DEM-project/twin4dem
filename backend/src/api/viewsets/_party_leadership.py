@@ -3,7 +3,14 @@ from django.db import transaction
 from django.db.models import F, QuerySet
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import permissions, routers, serializers, status, viewsets
+from rest_framework import (
+    mixins,
+    permissions,
+    routers,
+    serializers,
+    status,
+    viewsets,
+)
 from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.response import Response
 
@@ -42,9 +49,9 @@ class PartyLeadershipPath(serializers.Serializer):
     person = serializers.IntegerField()
 
 
-class PartyLeadershipViewSet(viewsets.GenericViewSet):
+class PartyLeadershipViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
     permission_classes = [permissions.IsAuthenticated]
-    http_method_names = ["get", "head", "post", "put"]
+    http_method_names = ["get", "head", "post", "put", "delete"]
     action_serializers = {
         "list": PartyLeadershipListSerializer,
         "retrieve": PartyLeadershipDetailSerializer,
@@ -95,11 +102,25 @@ class PartyLeadershipViewSet(viewsets.GenericViewSet):
            stints.
         """
         person = self.get_object()
-        person.leadership_stints.delete()
+        self.perform_destroy(person)
         data = {**request.data, "personId": person.id}
         serializer = self._validate(data)
         career = self._save(serializer)
         return Response(career, status=status.HTTP_202_ACCEPTED)
+
+    def perform_destroy(self, instance: Person) -> None:
+        """Delete all leadership stints of a person.
+
+        Serves both ``DELETE`` (through ``DestroyModelMixin.destroy``, which
+        answers 204 without a body) and :meth:`update`, which clears the previous
+        stints before adding the new ones.
+
+        .. warning::
+           The person is kept, overriding the mixin's default of deleting the
+           instance. The person's leadership record is kept too, so :meth:`create`
+           reuses it.
+        """
+        instance.leadership_stints.delete()
 
     def list(self, request, *args, **kwargs):
         rows = self.filter_queryset(self.get_queryset())
