@@ -1,5 +1,4 @@
 import pytest
-from django.http import HttpResponse
 from django.urls import reverse
 
 from common.models import VirtualTimeline
@@ -7,16 +6,17 @@ from common.models import VirtualTimeline
 pytestmark = pytest.mark.django_db
 
 
-def _post(client, **body) -> HttpResponse:
-    url = reverse("office-holding-list")
-    return client.post(url, body, content_type="application/json")
-
-
 @pytest.mark.parametrize("fields", [{}, {"timelineIds": None}], ids=["omitted", "null"])
 def test_create_office_on_all_timelines(
-    admin_client, test_person_one, government, fields, make_office_body, read_offices
+    admin_client,
+    test_person_one,
+    government,
+    fields,
+    make_office_body,
+    read_offices,
+    post,
 ):
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government, **fields)],
@@ -34,8 +34,9 @@ def test_create_office_on_two_timelines(
     alternate_timeline,
     make_office_body,
     read_offices,
+    post,
 ):
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[
@@ -52,9 +53,9 @@ def test_create_office_on_two_timelines(
 
 
 def test_create_office_with_role_and_head(
-    admin_client, test_person_one, government, make_office_body, read_offices
+    admin_client, test_person_one, government, make_office_body, read_offices, post
 ):
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government, role="Prime Minister", isHead=True)],
@@ -65,9 +66,9 @@ def test_create_office_with_role_and_head(
 
 
 def test_create_office_saves_dates(
-    admin_client, test_person_one, government, dt, make_office_body
+    admin_client, test_person_one, government, dt, make_office_body, post
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[
@@ -89,8 +90,9 @@ def test_create_overlapping_offices(
     dt,
     make_office_body,
     read_offices,
+    post,
 ):
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[
@@ -114,8 +116,9 @@ def test_create_sequential_offices_on_one_timeline(
     dt,
     make_office_body,
     read_offices,
+    post,
 ):
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[
@@ -147,14 +150,15 @@ def test_create_returns_offices_of_earlier_requests(
     parliament,
     make_office_body,
     read_offices,
+    post,
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government)],
     )
 
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(parliament)],
@@ -167,14 +171,14 @@ def test_create_returns_offices_of_earlier_requests(
 
 
 def test_create_two_requests_share_one_office_holding(
-    admin_client, test_person_one, government, parliament, make_office_body
+    admin_client, test_person_one, government, parliament, make_office_body, post
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government)],
     )
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(parliament)],
@@ -184,15 +188,15 @@ def test_create_two_requests_share_one_office_holding(
 
 
 def test_create_two_people_in_one_institution(
-    admin_client, test_person_one, test_person_two, government, make_office_body
+    admin_client, test_person_one, test_person_two, government, make_office_body, post
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government)],
     )
 
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_two.id,
         offices=[make_office_body(government)],
@@ -209,8 +213,9 @@ def test_create_offices_in_every_branch(
     court,
     make_office_body,
     read_offices,
+    post,
 ):
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[
@@ -228,15 +233,15 @@ def test_create_offices_in_every_branch(
 
 
 def test_create_two_heads_of_one_institution(
-    admin_client, test_person_one, test_person_two, government, make_office_body
+    admin_client, test_person_one, test_person_two, government, make_office_body, post
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government, isHead=True)],
     )
 
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_two.id,
         offices=[make_office_body(government, isHead=True)],
@@ -252,8 +257,9 @@ def test_create_response_equals_get(
     parliament,
     default_timeline,
     make_office_body,
+    post,
 ):
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[
@@ -269,9 +275,9 @@ def test_create_response_equals_get(
 
 
 def test_create_office_ending_before_start_400(
-    admin_client, test_person_one, government, dt, make_office_body
+    admin_client, test_person_one, government, dt, make_office_body, post
 ):
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[
@@ -288,8 +294,8 @@ def test_create_office_ending_before_start_400(
     }
 
 
-def test_create_unknown_institution_400(admin_client, test_person_one):
-    response = _post(
+def test_create_unknown_institution_400(admin_client, test_person_one, post):
+    response = post(
         admin_client, personId=test_person_one.id, offices=[{"institutionId": 0}]
     )
 
@@ -301,9 +307,9 @@ def test_create_unknown_institution_400(admin_client, test_person_one):
 
 
 def test_create_institution_of_other_user_400(
-    user_client, user_person, government, make_office_body
+    user_client, user_person, government, make_office_body, post
 ):
-    response = _post(
+    response = post(
         user_client, personId=user_person.id, offices=[make_office_body(government)]
     )
 
@@ -315,11 +321,16 @@ def test_create_institution_of_other_user_400(
 
 
 def test_create_office_on_timeline_of_other_settings_400(
-    admin_client, test_person_one, government, test_user_settings, make_office_body
+    admin_client,
+    test_person_one,
+    government,
+    test_user_settings,
+    make_office_body,
+    post,
 ):
     timeline = VirtualTimeline.objects.get(user_settings=test_user_settings)
 
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government, timelineIds=[timeline.id])],
@@ -337,17 +348,19 @@ def test_create_office_on_timeline_of_other_settings_400(
     [({}, "This field is required."), ({"offices": []}, "This list may not be empty.")],
     ids=["missing", "empty"],
 )
-def test_create_without_offices_400(admin_client, test_person_one, offices, message):
-    response = _post(admin_client, personId=test_person_one.id, **offices)
+def test_create_without_offices_400(
+    admin_client, test_person_one, offices, message, post
+):
+    response = post(admin_client, personId=test_person_one.id, **offices)
 
     assert response.status_code == 400
     assert response.json() == {"personId": test_person_one.id, "message": message}
 
 
 def test_create_reports_every_invalid_office_400(
-    admin_client, test_person_one, government, dt, make_office_body
+    admin_client, test_person_one, government, dt, make_office_body, post
 ):
-    response = _post(
+    response = post(
         admin_client,
         personId=test_person_one.id,
         offices=[
@@ -365,8 +378,10 @@ def test_create_reports_every_invalid_office_400(
     }
 
 
-def test_create_person_id_not_a_number_400(admin_client, government, make_office_body):
-    response = _post(
+def test_create_person_id_not_a_number_400(
+    admin_client, government, make_office_body, post
+):
+    response = post(
         admin_client, personId="abc", offices=[make_office_body(government)]
     )
 
@@ -378,9 +393,9 @@ def test_create_person_id_not_a_number_400(admin_client, government, make_office
 
 
 def test_create_request_with_invalid_office_saves_nothing(
-    admin_client, test_person_one, government, make_office_body
+    admin_client, test_person_one, government, make_office_body, post
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government), {"institutionId": 0}],
@@ -389,8 +404,10 @@ def test_create_request_with_invalid_office_saves_nothing(
     assert not test_person_one.office_spans.exists()
 
 
-def test_create_anonymous_401(client, test_person_one, government, make_office_body):
-    response = _post(
+def test_create_anonymous_401(
+    client, test_person_one, government, make_office_body, post
+):
+    response = post(
         client, personId=test_person_one.id, offices=[make_office_body(government)]
     )
 
@@ -399,17 +416,17 @@ def test_create_anonymous_401(client, test_person_one, government, make_office_b
 
 @pytest.mark.parametrize("person", [{"personId": 0}, {}], ids=["unknown", "missing"])
 def test_create_person_not_found_404(
-    admin_client, government, person, make_office_body
+    admin_client, government, person, make_office_body, post
 ):
-    response = _post(admin_client, **person, offices=[make_office_body(government)])
+    response = post(admin_client, **person, offices=[make_office_body(government)])
 
     assert response.status_code == 404
 
 
 def test_create_regular_user_another_users_person_403(
-    user_client, test_person_one, user_cabinet, make_office_body
+    user_client, test_person_one, user_cabinet, make_office_body, post
 ):
-    response = _post(
+    response = post(
         user_client,
         personId=test_person_one.id,
         offices=[make_office_body(user_cabinet)],
@@ -419,9 +436,9 @@ def test_create_regular_user_another_users_person_403(
 
 
 def test_create_regular_user_own_person_201(
-    user_client, user_person, user_cabinet, make_office_body
+    user_client, user_person, user_cabinet, make_office_body, post
 ):
-    response = _post(
+    response = post(
         user_client, personId=user_person.id, offices=[make_office_body(user_cabinet)]
     )
 

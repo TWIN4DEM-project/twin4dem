@@ -7,19 +7,14 @@ from common.models import Person
 pytestmark = pytest.mark.django_db
 
 
-def _post(client, **body) -> HttpResponse:
-    url = reverse("office-holding-list")
-    return client.post(url, body, content_type="application/json")
-
-
 def _delete(client, person_id: int | str) -> HttpResponse:
     return client.delete(reverse("office-holding-detail", args=[person_id]))
 
 
 def test_delete_returns_204_without_body(
-    admin_client, test_person_one, government, make_office_body
+    admin_client, test_person_one, government, make_office_body, post
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government)],
@@ -38,8 +33,9 @@ def test_delete_removes_offices_on_every_timeline(
     parliament,
     default_timeline,
     make_office_body,
+    post,
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[
@@ -54,14 +50,20 @@ def test_delete_removes_offices_on_every_timeline(
 
 
 def test_delete_keeps_offices_of_other_people(
-    admin_client, test_person_one, test_person_two, government, court, make_office_body
+    admin_client,
+    test_person_one,
+    test_person_two,
+    government,
+    court,
+    make_office_body,
+    post,
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government)],
     )
-    _post(admin_client, personId=test_person_two.id, offices=[make_office_body(court)])
+    post(admin_client, personId=test_person_two.id, offices=[make_office_body(court)])
 
     _delete(admin_client, test_person_one.id)
 
@@ -69,9 +71,9 @@ def test_delete_keeps_offices_of_other_people(
 
 
 def test_delete_keeps_person(
-    admin_client, test_person_one, government, make_office_body
+    admin_client, test_person_one, government, make_office_body, post
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government)],
@@ -89,9 +91,9 @@ def test_delete_person_without_offices_204(admin_client, test_person_one):
 
 
 def test_delete_only_head_of_government_204(
-    admin_client, test_person_one, government, make_office_body
+    admin_client, test_person_one, government, make_office_body, post
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government, isHead=True)],
@@ -116,9 +118,9 @@ def test_delete_anonymous_401(client, test_person_one):
 
 
 def test_delete_regular_user_another_users_person_403(
-    admin_client, user_client, test_person_one, government, make_office_body
+    admin_client, user_client, test_person_one, government, make_office_body, post
 ):
-    _post(
+    post(
         admin_client,
         personId=test_person_one.id,
         offices=[make_office_body(government)],
@@ -131,11 +133,9 @@ def test_delete_regular_user_another_users_person_403(
 
 
 def test_delete_regular_user_own_person_204(
-    user_client, user_person, user_cabinet, make_office_body
+    user_client, user_person, user_cabinet, make_office_body, post
 ):
-    _post(
-        user_client, personId=user_person.id, offices=[make_office_body(user_cabinet)]
-    )
+    post(user_client, personId=user_person.id, offices=[make_office_body(user_cabinet)])
 
     response = _delete(user_client, user_person.id)
 
