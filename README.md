@@ -53,102 +53,17 @@ The backend development build requires access to the private
 repository. Docker uses SSH agent forwarding to authenticate with GitHub
 when installing development dependencies.
 
-Make sure you have access to the repository and an SSH key associated
-with your GitHub account.
+Make sure you have access to the repository. If needed,
+[generate an SSH key](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent)
+and [add it to your GitHub account](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account).
 
-#### Generate an SSH key (if needed)
+Configure the SSH agent for your operating system:
 
-If you do not already have an SSH key, generate one:
+- [Windows](https://gist.github.com/andragabriela/a47a05fea3d2009eb4b0f748796ae5cd)
+- [macOS](https://gist.github.com/andragabriela/cf21d4e81ec0f2430e4f2bbebde78da3)
+- [Linux (systemd)](https://gist.github.com/andragabriela/372b03a3fccf1b61b7b3038ec6bdf663)
 
-```sh
-ssh-keygen -t ed25519 -C "your-email@example.com"
-```
-
-Add your public key (`~/.ssh/id_ed25519.pub`) to your
-[GitHub SSH keys](https://github.com/settings/keys) as an authentication key.
-
-Never share your private SSH key.
-
-#### Configure the SSH agent
-
-Check whether your SSH agent is running and has a key loaded:
-
-```sh
-ssh-add -l
-```
-
-If the agent is not running, follow the instructions for your operating system.
-
-**Windows**
-
-Open PowerShell as Administrator and run:
-
-```powershell
-Set-Service ssh-agent -StartupType Automatic
-Start-Service ssh-agent
-```
-
-Open a regular PowerShell terminal and add your SSH key:
-
-```powershell
-ssh-add "$HOME\.ssh\id_ed25519"
-```
-
-**Linux and macOS**
-
-If an SSH agent is not already running, start one:
-
-```sh
-eval "$(ssh-agent -s)"
-```
-
-Add your SSH key:
-
-```sh
-ssh-add ~/.ssh/id_ed25519
-```
-
-#### Configure SSH
-
-Create or update your SSH configuration file (`~/.ssh/config`):
-
-```sshconfig
-Host github.com
-  AddKeysToAgent yes
-  # macOS only:
-  # UseKeychain yes
-  IdentityFile ~/.ssh/id_ed25519
-```
-
-Adjust the key path if you use a different SSH key (e.g. `id_rsa`).
-
-#### Verify SSH access
-
-Make sure your SSH key is loaded:
-
-```sh
-ssh-add -l
-```
-
-Verify authentication with GitHub:
-
-```sh
-ssh -T git@github.com
-```
-
-Verify access to the private dependency repository:
-
-```sh
-git ls-remote git@github.com:TWIN4DEM-project/twin4dem-data-contracts.git
-```
-
-If the last command returns repository references, SSH access is configured
-correctly.
-
-**Note for Windows:** When using the Windows OpenSSH Authentication Agent,
-run Docker build commands from PowerShell. Git Bash may use a different
-SSH agent.
-
+Before proceeding, [verify your SSH access](VERIFY_SSH_GIST_URL).
 
 ### 3. Start the dev stack
 
