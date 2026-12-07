@@ -16,6 +16,7 @@ from api.serializers._party_leadership import (
     PartyLeadershipDetailSerializer,
     PartyLeadershipListSerializer,
 )
+from api.serializers._party_membership import PartyMembershipListSerializer
 from api.serializers._party_position import PartyPositionSerializer
 from api.serializers._person import AllowedPersonField
 from api.serializers._institution import AllowedTimelineField
@@ -44,6 +45,7 @@ __all__ = [
     "PartyLeadershipDetailSerializer",
     "PartyLeadershipListSerializer",
     "PartyListSerializer",
+    "PartyMembershipListSerializer",
     "PartyPositionSummaries",
     "PartySerializer",
     "PartyPositionSerializer",
