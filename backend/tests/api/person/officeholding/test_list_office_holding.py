@@ -1,0 +1,308 @@
+import pytest
+from django.urls import reverse
+
+from common.models import Person
+
+pytestmark = pytest.mark.django_db
+
+
+def _list_url() -> str:
+    return reverse("office-holding-list")
+
+
+def _current_offices(client) -> list[tuple[int, str | None]]:
+    [person] = client.get(_list_url()).json()
+    return [(office["id"], office["timeline"]) for office in person["currentOffice"]]
+
+
+def test_list_without_people_empty(admin_client):
+    response = admin_client.get(_list_url())
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_list_person_without_offices_not_listed(admin_client, test_person_one):
+    response = admin_client.get(_list_url())
+
+    assert response.json() == []
+
+
+def test_list_person_with_one_office(
+    admin_client, test_person_one, government, assign_office
+):
+    office = assign_office(
+        test_person_one, government, 2020, role="prime minister", is_head=True
+    )
+
+    response = admin_client.get(_list_url())
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": test_person_one.id,
+            "name": "First Person",
+            "currentOffice": [
+                {
+                    "id": office.id,
+                    "timeline": "*",
+                    "role": "prime minister",
+                    "isHead": True,
+                    "institutionId": government.id,
+                }
+            ],
+        }
+    ]
+
+
+def test_list_two_people_ordered_by_id(
+    admin_client, test_person_one, test_person_two, government, assign_office
+):
+    assign_office(test_person_two, government)
+    assign_office(test_person_one, government)
+
+    response = admin_client.get(_list_url())
+
+    assert [person["name"] for person in response.json()] == [
+        "First Person",
+        "Second Person",
+    ]
+
+
+def test_offices_on_two_timelines_one_entry_each(
+    admin_client,
+    test_person_one,
+    government,
+    parliament,
+    default_timeline,
+    alternate_timeline,
+    assign_office,
+):
+    on_default = assign_office(
+        test_person_one, government, 2020, timelines=[default_timeline]
+    )
+    on_alternate = assign_office(
+        test_person_one, parliament, 2020, timelines=[alternate_timeline]
+    )
+
+    assert _current_offices(admin_client) == [
+        (on_default.id, "default"),
+        (on_alternate.id, "alternate"),
+    ]
+
+
+def test_office_on_two_timelines_one_entry_per_timeline(
+    admin_client,
+    test_person_one,
+    government,
+    default_timeline,
+    alternate_timeline,
+    assign_office,
+):
+    office = assign_office(
+        test_person_one, government, timelines=[default_timeline, alternate_timeline]
+    )
+
+    assert _current_offices(admin_client) == [
+        (office.id, "default"),
+        (office.id, "alternate"),
+    ]
+
+
+def test_office_without_dates_is_current(
+    admin_client, test_person_one, government, assign_office
+):
+    office = assign_office(test_person_one, government)
+
+    assert _current_offices(admin_client) == [(office.id, "*")]
+
+
+def test_person_with_past_office_not_listed(
+    admin_client, test_person_one, government, assign_office
+):
+    assign_office(test_person_one, government, 2000, 2010)
+
+    response = admin_client.get(_list_url())
+
+    assert response.json() == []
+
+
+def test_person_with_future_office_not_listed(
+    admin_client, test_person_one, government, assign_office
+):
+    assign_office(test_person_one, government, 2999)
+
+    response = admin_client.get(_list_url())
+
+    assert response.json() == []
+
+
+def test_only_the_current_office_shown(
+    admin_client, test_person_one, government, parliament, assign_office
+):
+    assign_office(test_person_one, parliament, 2000, 2010)
+    current = assign_office(test_person_one, government, 2010)
+
+    assert _current_offices(admin_client) == [(current.id, "*")]
+
+
+def test_offices_in_all_three_branches(
+    admin_client, government, parliament, court, assign_office
+):
+    for institution in (government, parliament, court):
+        assign_office(
+            Person.objects.create(country_id=1, name=institution.label), institution
+        )
+
+    response = admin_client.get(_list_url())
+
+    institutions = [
+        person["currentOffice"][0]["institutionId"] for person in response.json()
+    ]
+    assert institutions == [government.id, parliament.id, court.id]
+
+
+def test_two_heads_of_one_cabinet_both_listed(
+    admin_client, test_person_one, test_person_two, government, assign_office
+):
+    assign_office(test_person_one, government, is_head=True)
+    assign_office(test_person_two, government, is_head=True)
+
+    response = admin_client.get(_list_url())
+
+    heads = [person["currentOffice"][0]["isHead"] for person in response.json()]
+    assert heads == [True, True]
+
+
+def test_list_queries_do_not_grow_with_people(
+    admin_client,
+    test_person_one,
+    test_person_two,
+    government,
+    alternate_timeline,
+    assign_office,
+    count_queries,
+):
+    assign_office(test_person_one, government)
+    one_person = count_queries(admin_client, _list_url())
+    for person in (test_person_two, Person.objects.create(country_id=1, name="Third")):
+        assign_office(person, government, 2000, 2005)
+        assign_office(person, government, 2010, timelines=[alternate_timeline])
+
+    assert count_queries(admin_client, _list_url()) == one_person
+
+
+def test_list_anonymous_unauthorized(client):
+    response = client.get(_list_url())
+
+    assert response.status_code == 401
+
+
+def test_list_shows_only_own_people(
+    user_client, test_person_one, government, user_person, user_cabinet, assign_office
+):
+    assign_office(test_person_one, government)
+    assign_office(user_person, user_cabinet)
+
+    response = user_client.get(_list_url())
+
+    assert response.status_code == 200
+    assert [person["id"] for person in response.json()] == [user_person.id]
+
+
+def test_superuser_lists_people_of_all_users(
+    admin_client, test_person_one, government, user_person, user_cabinet, assign_office
+):
+    assign_office(test_person_one, government)
+    assign_office(user_person, user_cabinet)
+
+    response = admin_client.get(_list_url())
+
+    assert [person["id"] for person in response.json()] == [
+        test_person_one.id,
+        user_person.id,
+    ]
+
+
+def test_list_filtered_by_person(
+    admin_client, test_person_one, test_person_two, government, assign_office
+):
+    assign_office(test_person_one, government)
+    assign_office(test_person_two, government)
+
+    response = admin_client.get(_list_url(), {"person": test_person_two.id})
+
+    assert response.status_code == 200
+    assert [person["id"] for person in response.json()] == [test_person_two.id]
+
+
+def test_list_filtered_by_other_users_person_empty(
+    user_client, test_person_one, government, assign_office
+):
+    assign_office(test_person_one, government)
+
+    response = user_client.get(_list_url(), {"person": test_person_one.id})
+
+    assert response.json() == []
+
+
+def test_list_filtered_by_institution_shows_its_current_holders(
+    admin_client,
+    test_person_one,
+    test_person_two,
+    government,
+    parliament,
+    assign_office,
+):
+    assign_office(test_person_one, government)
+    assign_office(test_person_two, parliament)
+
+    response = admin_client.get(_list_url(), {"institution": parliament.id})
+
+    assert response.status_code == 200
+    assert [person["id"] for person in response.json()] == [test_person_two.id]
+
+
+def test_list_filtered_by_institution_shows_only_its_offices(
+    admin_client,
+    test_person_one,
+    government,
+    parliament,
+    default_timeline,
+    alternate_timeline,
+    assign_office,
+):
+    assign_office(test_person_one, government, timelines=[default_timeline])
+    in_parliament = assign_office(
+        test_person_one, parliament, timelines=[alternate_timeline]
+    )
+
+    response = admin_client.get(_list_url(), {"institution": parliament.id})
+
+    [person] = response.json()
+    assert [office["id"] for office in person["currentOffice"]] == [in_parliament.id]
+
+
+def test_list_filtered_by_institution_excludes_past_holders(
+    admin_client, test_person_one, government, parliament, assign_office
+):
+    assign_office(test_person_one, parliament, 2000, 2010)
+    assign_office(test_person_one, government, 2010)
+
+    response = admin_client.get(_list_url(), {"institution": parliament.id})
+
+    assert response.json() == []
+
+
+@pytest.mark.parametrize(
+    "query, errors",
+    [
+        ({"person": "John"}, {"person": ["A valid integer is required."]}),
+        ({"institution": "cabinet"}, {"institution": ["A valid integer is required."]}),
+    ],
+)
+def test_list_invalid_filter_400(admin_client, query, errors):
+    response = admin_client.get(_list_url(), query)
+
+    assert response.status_code == 400
+    assert response.json() == errors

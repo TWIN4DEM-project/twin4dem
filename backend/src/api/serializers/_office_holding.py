@@ -72,8 +72,8 @@ class _OfficeInputSerializer(LCCModelSerializer):
 
 
 class OfficeHoldingCreateSerializer(LCCModelSerializer):
-    """Offices to add to a person, where an office without ``timelineIds`` is
-    held on all timelines."""
+    """A person and the offices they hold, where an office without
+    ``timelineIds`` is held on all timelines."""
 
     person_id = AllowedPersonField(source="person")
     offices = _OfficeInputSerializer(many=True, allow_empty=False)
