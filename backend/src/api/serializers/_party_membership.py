@@ -31,3 +31,18 @@ class PartyMembershipListSerializer(PersonNameSerializer):
     class Meta(PersonNameSerializer.Meta):
         fields = [*PersonNameSerializer.Meta.fields, "active_memberships"]
         list_serializer_class = _ActiveMembershipRowsSerializer
+
+
+class PartyMembershipDetailSerializer(PersonNameSerializer):
+    """A person's party membership history.
+
+    The serializer takes the person as a dict, with the membership periods in
+    ``periods``.
+    """
+
+    member_of = PartyMembershipPeriodSerializer(
+        source="periods", many=True, read_only=True
+    )
+
+    class Meta(PersonNameSerializer.Meta):
+        fields = [*PersonNameSerializer.Meta.fields, "member_of"]

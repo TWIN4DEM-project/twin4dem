@@ -45,11 +45,13 @@ class PartyLeadershipListSerializer(PersonNameSerializer):
 class PartyLeadershipDetailSerializer(PersonNameSerializer):
     """A person's party leadership career (past and present leadership stints).
 
-    The serializer takes the person as a dict. A person without leadership
-    stints presents no interest.
+    The serializer takes the person as a dict, with the stints in ``periods``.
+    A person without leadership stints presents no interest.
     """
 
-    leader_of = PartyLeadershipStintSerializer(many=True, read_only=True)
+    leader_of = PartyLeadershipStintSerializer(
+        source="periods", many=True, read_only=True
+    )
 
     class Meta(PersonNameSerializer.Meta):
         fields = [*PersonNameSerializer.Meta.fields, "leader_of"]
