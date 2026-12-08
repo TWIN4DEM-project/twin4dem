@@ -1,7 +1,7 @@
 import pytest
 from django.urls import reverse
 
-from common.models import VirtualTimeline
+from common.models import OfficeHolding, VirtualTimeline
 
 pytestmark = pytest.mark.django_db
 
@@ -184,7 +184,7 @@ def test_create_two_requests_share_one_office_holding(
         offices=[make_office_body(parliament)],
     )
 
-    assert test_person_one.offices.count() == 1
+    assert OfficeHolding.objects.filter(person=test_person_one).count() == 1
 
 
 def test_create_two_people_in_one_institution(

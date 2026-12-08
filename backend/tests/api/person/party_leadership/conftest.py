@@ -17,7 +17,7 @@ def make_stint_body():
 def make_party_leader():
     def _(person, party, timelines=(), valid_from=None, valid_to=None):
         with transaction.atomic():
-            leadership = PartyLeadership.objects.create(person=person)
+            leadership, _ = PartyLeadership.objects.get_or_create(person=person)
             return leadership.stints.occupy(
                 leadership, valid_from, valid_to, timelines, party=party
             )

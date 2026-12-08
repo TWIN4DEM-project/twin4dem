@@ -4,7 +4,7 @@ from django.urls import reverse
 
 import pytest
 
-from common.models import VirtualTimeline
+from common.models import PartyLeadership, VirtualTimeline
 
 pytestmark = pytest.mark.django_db
 
@@ -116,7 +116,7 @@ def test_create_two_requests_share_one_leadership_record(
             ),
         )
 
-    assert test_person_one.party_leadership.count() == 1
+    assert PartyLeadership.objects.filter(person=test_person_one).count() == 1
 
 
 def test_create_inexistent_person_returns_404(
