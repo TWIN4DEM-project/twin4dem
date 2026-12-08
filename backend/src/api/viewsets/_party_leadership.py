@@ -13,7 +13,7 @@ from api.serializers import (
 )
 from api.services import PersonService
 from common.models import PartyLeadershipStint, Person
-from ._party_period import PartyPeriodViewSet
+from ._party_time_frame import PartyTimeFrameViewSet
 
 
 class PartyLeadershipError(APIException):
@@ -38,8 +38,8 @@ class PartyLeadershipPath(serializers.Serializer):
     stint = serializers.IntegerField(required=False)
 
 
-class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyPeriodViewSet):
-    period_model = PartyLeadershipStint
+class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
+    time_frame_model = PartyLeadershipStint
     http_method_names = ["get", "head", "post", "put", "delete"]
     action_serializers = {
         "list": PartyLeadershipListSerializer,
@@ -217,7 +217,7 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyPeriodViewSet):
         return self.get_serializer(self._career(person)).data
 
     def _career(self, person: Person) -> dict:
-        leader_of = self._period_rows(person.leadership_stints)
+        leader_of = self._time_frame_rows(person.leadership_stints)
         return {"id": person.id, "name": person.name, "leader_of": leader_of}
 
 

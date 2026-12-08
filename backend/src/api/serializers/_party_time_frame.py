@@ -31,12 +31,12 @@ class PartyTimeFrameSerializer(LCCModelSerializer):
             "valid_to",
         ]
 
-    def get_timeline(self, period: dict) -> str:
-        return period["timeline"] if period["timeline"] is not None else "*"
+    def get_timeline(self, time_frame: dict) -> str:
+        return time_frame["timeline"] if time_frame["timeline"] is not None else "*"
 
 
 class PersonNameSerializer(LCCModelSerializer):
-    """A person, to which subclasses add the person's periods with a party."""
+    """A person, to which subclasses add the person's time frames linked to a party."""
 
     class Meta:
         model = Person
@@ -44,10 +44,10 @@ class PersonNameSerializer(LCCModelSerializer):
         read_only_fields = ["name"]
 
 
-class PeopleFromPeriodRowsSerializer(serializers.ListSerializer, metaclass=ABCMeta):
-    """Group period rows by their ``person_id`` and ``person_name``.
+class PeopleFromTimeFrameRowsSerializer(serializers.ListSerializer, metaclass=ABCMeta):
+    """Group time frame rows by their ``person_id`` and ``person_name``.
 
-    Every subclass sets ``periods_field``.
+    Every subclass sets ``time_frames_field``.
 
     .. note::
        The rows must be sorted by person, because only consecutive rows of a
@@ -56,8 +56,8 @@ class PeopleFromPeriodRowsSerializer(serializers.ListSerializer, metaclass=ABCMe
 
     @property
     @abstractmethod
-    def periods_field(self) -> str:
-        """The field that holds the periods of a person."""
+    def time_frames_field(self) -> str:
+        """The field that holds the time frames of a person."""
 
     def to_representation(self, data):
         by_person = itemgetter("person_id", "person_name")
@@ -65,8 +65,8 @@ class PeopleFromPeriodRowsSerializer(serializers.ListSerializer, metaclass=ABCMe
             {
                 "id": person_id,
                 "name": person_name,
-                self.periods_field: list(periods),
+                self.time_frames_field: list(time_frames),
             }
-            for (person_id, person_name), periods in groupby(data, key=by_person)
+            for (person_id, person_name), time_frames in groupby(data, key=by_person)
         ]
         return super().to_representation(people)

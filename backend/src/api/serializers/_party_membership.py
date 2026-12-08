@@ -1,7 +1,7 @@
 from common.models import PartyMembershipPeriod
-from ._party_period import (
+from ._party_time_frame import (
     PartyTimeFrameSerializer,
-    PeopleFromPeriodRowsSerializer,
+    PeopleFromTimeFrameRowsSerializer,
     PersonNameSerializer,
 )
 
@@ -13,8 +13,8 @@ class PartyMembershipPeriodSerializer(PartyTimeFrameSerializer):
         model = PartyMembershipPeriod
 
 
-class _ActiveMembershipRowsSerializer(PeopleFromPeriodRowsSerializer):
-    periods_field = "active_memberships"
+class _ActiveMembershipRowsSerializer(PeopleFromTimeFrameRowsSerializer):
+    time_frames_field = "active_memberships"
 
 
 class PartyMembershipListSerializer(PersonNameSerializer):
@@ -23,7 +23,7 @@ class PartyMembershipListSerializer(PersonNameSerializer):
     With ``many=True``, the serializer works on membership period rows
     containing a person's ``person_id`` and ``person_name``. The rows of a
     person are grouped together into one entry, see
-    :class:`PeopleFromPeriodRowsSerializer`.
+    :class:`PeopleFromTimeFrameRowsSerializer`.
     """
 
     active_memberships = PartyMembershipPeriodSerializer(many=True, read_only=True)

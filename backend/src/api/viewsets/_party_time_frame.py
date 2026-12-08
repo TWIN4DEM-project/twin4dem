@@ -6,20 +6,20 @@ from rest_framework.response import Response
 from common.models.timeline import TimeFrameModel
 
 
-class PartyPeriodFilter(serializers.Serializer):
+class PartyTimeFrameFilter(serializers.Serializer):
     person = serializers.IntegerField(required=False)
     party = serializers.IntegerField(required=False)
 
 
-class PartyPeriodViewSet(viewsets.GenericViewSet):
-    """The periods of people with parties, such as party leadership stints.
+class PartyTimeFrameViewSet(viewsets.GenericViewSet):
+    """The time frames that link people to parties, such as party leadership stints.
 
-    Subclasses name the period model in ``period_model``. The list shows the
-    current periods of the people the user may see.
+    Subclasses name the time frame model in ``time_frame_model``. The list shows
+    the current time frames of the people the user may see.
     """
 
     permission_classes = [permissions.IsAuthenticated]
-    period_model: type[TimeFrameModel]
+    time_frame_model: type[TimeFrameModel]
 
     def list(self, request, *args, **kwargs):
         rows = self.filter_queryset(self.get_queryset())
@@ -29,34 +29,34 @@ class PartyPeriodViewSet(viewsets.GenericViewSet):
         return "Session"
 
     def get_queryset(self):
-        """Select the current period rows to list, one row per period and timeline."""
-        return self._list_queryset(self._visible_periods())
+        """Select the current rows to list, one row per time frame and timeline."""
+        return self._list_queryset(self._visible_time_frames())
 
-    def _visible_periods(self) -> QuerySet:
-        periods = self.period_model.objects.all()
+    def _visible_time_frames(self) -> QuerySet:
+        time_frames = self.time_frame_model.objects.all()
         if self.request.user.is_superuser:
-            return periods
-        return periods.filter(
+            return time_frames
+        return time_frames.filter(
             subject__person__country__user_settings__user=self.request.user
         )
 
-    def _list_queryset(self, periods: QuerySet) -> QuerySet:
-        filters = PartyPeriodFilter(data=self.request.query_params)
+    def _list_queryset(self, time_frames: QuerySet) -> QuerySet:
+        filters = PartyTimeFrameFilter(data=self.request.query_params)
         filters.is_valid(raise_exception=True)
         person_id = filters.validated_data.get("person")
         party_id = filters.validated_data.get("party")
 
-        periods = periods.covering(timezone.now())
+        time_frames = time_frames.covering(timezone.now())
         if person_id is not None:
-            periods = periods.filter(subject__person_id=person_id)
+            time_frames = time_frames.filter(subject__person_id=person_id)
         if party_id is not None:
-            periods = periods.filter(party_id=party_id)
-        return self._period_rows(periods)
+            time_frames = time_frames.filter(party_id=party_id)
+        return self._time_frame_rows(time_frames)
 
     @staticmethod
-    def _period_rows(periods: QuerySet) -> QuerySet:
+    def _time_frame_rows(time_frames: QuerySet) -> QuerySet:
         # the list serializer groups the rows by person, so they are sorted by person
-        return periods.order_by("subject__person_id", "id", "timelines__id").values(
+        return time_frames.order_by("subject__person_id", "id", "timelines__id").values(
             "id",
             "valid_from",
             "valid_to",
