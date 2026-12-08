@@ -13,6 +13,10 @@ class PartyMembershipPeriodSerializer(PartyTimeFrameSerializer):
         model = PartyMembershipPeriod
 
 
+class _ActiveMembershipRowsSerializer(PeopleFromPeriodRowsSerializer):
+    periods_field = "active_memberships"
+
+
 class PartyMembershipListSerializer(PersonNameSerializer):
     """A person's active party memberships.
 
@@ -22,9 +26,8 @@ class PartyMembershipListSerializer(PersonNameSerializer):
     :class:`PeopleFromPeriodRowsSerializer`.
     """
 
-    periods_field = "active_memberships"
     active_memberships = PartyMembershipPeriodSerializer(many=True, read_only=True)
 
     class Meta(PersonNameSerializer.Meta):
         fields = [*PersonNameSerializer.Meta.fields, "active_memberships"]
-        list_serializer_class = PeopleFromPeriodRowsSerializer
+        list_serializer_class = _ActiveMembershipRowsSerializer

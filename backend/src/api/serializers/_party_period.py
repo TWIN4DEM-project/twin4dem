@@ -1,3 +1,4 @@
+from abc import ABCMeta, abstractmethod
 from itertools import groupby
 from operator import itemgetter
 
@@ -43,16 +44,20 @@ class PersonNameSerializer(LCCModelSerializer):
         read_only_fields = ["name"]
 
 
-class PeopleFromPeriodRowsSerializer(serializers.ListSerializer):
+class PeopleFromPeriodRowsSerializer(serializers.ListSerializer, metaclass=ABCMeta):
     """Group period rows by their ``person_id`` and ``person_name``.
 
-    The periods of a person go into the field named by the ``periods_field``
-    of the child serializer.
+    Every subclass sets ``periods_field``.
 
     .. note::
        The rows must be sorted by person, because only consecutive rows of a
        person are grouped together.
     """
+
+    @property
+    @abstractmethod
+    def periods_field(self) -> str:
+        """The field that holds the periods of a person."""
 
     def to_representation(self, data):
         by_person = itemgetter("person_id", "person_name")
@@ -60,7 +65,7 @@ class PeopleFromPeriodRowsSerializer(serializers.ListSerializer):
             {
                 "id": person_id,
                 "name": person_name,
-                self.child.periods_field: list(periods),
+                self.periods_field: list(periods),
             }
             for (person_id, person_name), periods in groupby(data, key=by_person)
         ]

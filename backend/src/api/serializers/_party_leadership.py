@@ -23,6 +23,10 @@ class PartyLeadershipStintSerializer(PartyTimeFrameSerializer):
         model = PartyLeadershipStint
 
 
+class _CurrentLeadershipRowsSerializer(PeopleFromPeriodRowsSerializer):
+    periods_field = "current_leader_of"
+
+
 class PartyLeadershipListSerializer(PersonNameSerializer):
     """A person's current party leadership stints.
 
@@ -31,12 +35,11 @@ class PartyLeadershipListSerializer(PersonNameSerializer):
     grouped together into one entry, see :class:`PeopleFromPeriodRowsSerializer`.
     """
 
-    periods_field = "current_leader_of"
     current_leader_of = PartyLeadershipStintSerializer(many=True, read_only=True)
 
     class Meta(PersonNameSerializer.Meta):
         fields = [*PersonNameSerializer.Meta.fields, "current_leader_of"]
-        list_serializer_class = PeopleFromPeriodRowsSerializer
+        list_serializer_class = _CurrentLeadershipRowsSerializer
 
 
 class PartyLeadershipDetailSerializer(PersonNameSerializer):
