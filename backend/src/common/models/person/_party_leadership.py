@@ -1,12 +1,11 @@
 from django.db import models
 
 from common.models.timeline import TimeFrameSubject, TimeFrameModel
+from ._person_relation import PersonRelationModel
 
 
-class PartyLeadership(TimeFrameSubject):
-    person = models.ForeignKey(
-        "Person", on_delete=models.CASCADE, null=False, related_name="party_leadership"
-    )
+class PartyLeadership(PersonRelationModel, TimeFrameSubject):
+    person_related_name = "party_leadership"
     sibling_fields = ("person",)
 
     def time_frame_label(self) -> str:
