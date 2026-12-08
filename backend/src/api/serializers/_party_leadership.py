@@ -3,9 +3,9 @@ from rest_framework import serializers
 from common.models import PartyLeadership, PartyLeadershipStint
 from ._base import LCCModelSerializer
 from ._institution import AllowedTimelineField
-from ._party_period import (
+from ._party_time_frame import (
     PartyTimeFrameSerializer,
-    PeopleFromPeriodRowsSerializer,
+    PeopleFromTimeFrameRowsSerializer,
     PersonNameSerializer,
 )
 from ._party_position import AllowedPartyField
@@ -23,8 +23,8 @@ class PartyLeadershipStintSerializer(PartyTimeFrameSerializer):
         model = PartyLeadershipStint
 
 
-class _CurrentLeadershipRowsSerializer(PeopleFromPeriodRowsSerializer):
-    periods_field = "current_leader_of"
+class _CurrentLeadershipRowsSerializer(PeopleFromTimeFrameRowsSerializer):
+    time_frames_field = "current_leader_of"
 
 
 class PartyLeadershipListSerializer(PersonNameSerializer):
@@ -32,7 +32,7 @@ class PartyLeadershipListSerializer(PersonNameSerializer):
 
     With ``many=True``, the serializer works on leadership stint rows containing
     a person's ``person_id`` and ``person_name``. The rows of a person are
-    grouped together into one entry, see :class:`PeopleFromPeriodRowsSerializer`.
+    grouped together into one entry, see :class:`PeopleFromTimeFrameRowsSerializer`.
     """
 
     current_leader_of = PartyLeadershipStintSerializer(many=True, read_only=True)

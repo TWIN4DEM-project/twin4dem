@@ -12,7 +12,7 @@ from api.serializers import (
     PartyLeadershipListSerializer,
 )
 from common.models import PartyLeadershipStint, Person
-from ._party_period import PartyPeriodViewSet, PersonPath
+from ._party_time_frame import PartyTimeFrameViewSet, PersonPath
 
 
 class PartyLeadershipError(APIException):
@@ -36,8 +36,8 @@ class PartyLeadershipPath(PersonPath):
     stint = serializers.IntegerField(required=False)
 
 
-class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyPeriodViewSet):
-    period_model = PartyLeadershipStint
+class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
+    time_frame_model = PartyLeadershipStint
     path_serializer_class = PartyLeadershipPath
     http_method_names = ["get", "head", "post", "put", "delete"]
     action_serializers = {
