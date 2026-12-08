@@ -4,6 +4,10 @@ from rest_framework.exceptions import NotFound
 from rest_framework.fields import empty
 
 from api.services import PersonService
+from common.models import Person
+
+from ._base import LCCModelSerializer
+from ._institution import AllowedCountryField
 
 
 class AllowedPersonField(serializers.IntegerField):
@@ -31,3 +35,51 @@ class AllowedPersonField(serializers.IntegerField):
         person = get_object_or_404(PersonService.queryset.all(), pk=person_id)
         PersonService.check_access(self.context["request"].user, person)
         return person
+
+
+class PersonListSerializer(LCCModelSerializer):
+    citizenship = AllowedCountryField(source="country", read_only=True)
+
+    class Meta:
+        model = Person
+        fields = ["id", "name", "citizenship", "dob", "dod"]
+
+
+class PersonSerializer(LCCModelSerializer):
+    citizenship = AllowedCountryField(source="country")
+
+    class Meta:
+        model = Person
+        fields = ["id", "name", "citizenship", "dob", "dod"]
+
+    def to_internal_value(self, data):
+        if self.instance is not None:
+            errors = {}
+
+            for field in (
+                "memberOf",
+                "member_of",
+                "leaderOf",
+                "leader_of",
+                "offices",
+            ):
+                if field in data:
+                    errors[field] = (
+                        "This field must be updated through its own endpoint."
+                    )
+
+            if errors:
+                raise serializers.ValidationError(errors)
+
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        dob = attrs.get("dob", getattr(self.instance, "dob", None))
+        dod = attrs.get("dod", getattr(self.instance, "dod", None))
+
+        if dob is not None and dod is not None and dod <= dob:
+            raise serializers.ValidationError(
+                {"dod": "Date of death must follow date of birth."}
+            )
+
+        return attrs

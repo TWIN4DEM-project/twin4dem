@@ -9,6 +9,7 @@ from api.viewsets import (
     party_router,
     party_leadership_router,
     party_position_router,
+    person_router,
     simulation_router,
     institution_router,
 )
@@ -30,6 +31,7 @@ urlpatterns = format_suffix_patterns(
         *party_router.urls,
         *party_leadership_router.urls,
         *party_position_router.urls,
+        *person_router.urls,
         *simulation_router.urls,
     ]
 )

@@ -17,7 +17,16 @@ from api.serializers._party_leadership import (
     PartyLeadershipListSerializer,
 )
 from api.serializers._party_position import PartyPositionSerializer
-from api.serializers._person import AllowedPersonField
+from api.serializers._person import (
+    AllowedPersonField,
+    PersonListSerializer,
+    PersonSerializer,
+)
+from api.serializers._person_nested import PersonDetailSerializer
+from api.serializers._person_nested import (
+    PersonCreateSerializer,
+    PersonDetailSerializer,
+)
 from api.serializers._institution import AllowedTimelineField
 from api.serializers._simulation import (
     SimulationSerializer,
@@ -47,6 +56,10 @@ __all__ = [
     "PartyPositionSummaries",
     "PartySerializer",
     "PartyPositionSerializer",
+    "PersonListSerializer",
+    "PersonSerializer",
+    "PersonDetailSerializer",
+    "PersonCreateSerializer",
     "UserSettingsSerializer",
     "SimulationSerializer",
     "SimulationListSerializer",
