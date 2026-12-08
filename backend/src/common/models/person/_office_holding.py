@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 
 class OfficeHolding(PersonRelationModel, TimeFrameSubject):
-    person_related_name = "offices"
+    person_related_name = "office_holding"
     sibling_fields = ("person",)
 
     def time_frame_label(self) -> str:

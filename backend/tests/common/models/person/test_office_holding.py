@@ -11,7 +11,7 @@ def test_senator(test_person, senat):
 
     assert senator is not None
     assert senator.person == test_person
-    assert test_person.offices == senator
+    assert test_person.office_holding == senator
     assert senat.office_holders.count() == 1
     assert senat.office_holders.get().subject == senator
 
