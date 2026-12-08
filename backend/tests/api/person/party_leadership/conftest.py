@@ -1,7 +1,7 @@
 import pytest
 from django.db import transaction
 
-from common.models import Party, PartyLeadership
+from common.models import PartyLeadership
 
 
 @pytest.fixture
@@ -23,8 +23,3 @@ def make_party_leader():
             )
 
     return _
-
-
-@pytest.fixture
-def user_party(user_person):
-    return Party.objects.create(country=user_person.country, label="User party")

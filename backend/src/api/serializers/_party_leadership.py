@@ -1,11 +1,13 @@
-from itertools import groupby
-from operator import itemgetter
-
 from rest_framework import serializers
 
-from common.models import PartyLeadership, PartyLeadershipStint, Person
+from common.models import PartyLeadership, PartyLeadershipStint
 from ._base import LCCModelSerializer
 from ._institution import AllowedTimelineField
+from ._party_time_frame import (
+    PartyTimeFrameSerializer,
+    PeopleFromTimeFrameRowsSerializer,
+    PersonNameSerializer,
+)
 from ._party_position import AllowedPartyField
 from ._person import AllowedPersonField
 from ._timeline import (
@@ -14,81 +16,45 @@ from ._timeline import (
 )
 
 
-class PartyLeadershipStintSerializer(LCCModelSerializer):
+class PartyLeadershipStintSerializer(PartyTimeFrameSerializer):
     """A leadership stint, repeated for each timeline it applies to."""
 
-    party = serializers.CharField(source="party_name", read_only=True)
-    timeline_id = serializers.IntegerField(allow_null=True, read_only=True)
-    timeline = serializers.SerializerMethodField()
-
-    class Meta:
+    class Meta(PartyTimeFrameSerializer.Meta):
         model = PartyLeadershipStint
-        fields = [
-            "id",
-            "party_id",
-            "party",
-            "timeline_id",
-            "timeline",
-            "valid_from",
-            "valid_to",
-        ]
-
-    def get_timeline(self, stint: dict) -> str:
-        return stint["timeline"] if stint["timeline"] is not None else "*"
 
 
-class _PeopleFromStintRowsSerializer(serializers.ListSerializer):
-    def to_representation(self, data):
-        by_person = itemgetter("person_id", "person_name")
-        people = [
-            {
-                "id": person_id,
-                "name": person_name,
-                "current_leader_of": stints,
-            }
-            for (person_id, person_name), group in groupby(data, key=by_person)
-            if len(stints := list(group)) > 0
-        ]
-        return super().to_representation(people)
+class _CurrentLeadershipRowsSerializer(PeopleFromTimeFrameRowsSerializer):
+    time_frames_field = "current_leader_of"
 
 
-class _BasePartyLeadershipSerializer(LCCModelSerializer):
-    class Meta:
-        model = Person
-        fields = ["id", "name"]
-        read_only_fields = ["name"]
-
-
-class PartyLeadershipListSerializer(_BasePartyLeadershipSerializer):
+class PartyLeadershipListSerializer(PersonNameSerializer):
     """A person's current party leadership stints.
 
     With ``many=True``, the serializer works on leadership stint rows containing
     a person's ``person_id`` and ``person_name``. The rows of a person are
-    grouped together into one entry.
-
-    .. note::
-       The rows must be sorted by person, because only consecutive rows of a
-       person are grouped together.
+    grouped together into one entry, see :class:`PeopleFromTimeFrameRowsSerializer`.
     """
 
     current_leader_of = PartyLeadershipStintSerializer(many=True, read_only=True)
 
-    class Meta(_BasePartyLeadershipSerializer.Meta):
-        fields = [*_BasePartyLeadershipSerializer.Meta.fields, "current_leader_of"]
-        list_serializer_class = _PeopleFromStintRowsSerializer
+    class Meta(PersonNameSerializer.Meta):
+        fields = [*PersonNameSerializer.Meta.fields, "current_leader_of"]
+        list_serializer_class = _CurrentLeadershipRowsSerializer
 
 
-class PartyLeadershipDetailSerializer(_BasePartyLeadershipSerializer):
+class PartyLeadershipDetailSerializer(PersonNameSerializer):
     """A person's party leadership career (past and present leadership stints).
 
-    The serializer takes the person as a dict. A person without leadership
-    stints presents no interest.
+    The serializer takes the person as a dict, with the stints in ``time_frames``.
+    A person without leadership stints presents no interest.
     """
 
-    leader_of = PartyLeadershipStintSerializer(many=True, read_only=True)
+    leader_of = PartyLeadershipStintSerializer(
+        source="time_frames", many=True, read_only=True
+    )
 
-    class Meta(_BasePartyLeadershipSerializer.Meta):
-        fields = [*_BasePartyLeadershipSerializer.Meta.fields, "leader_of"]
+    class Meta(PersonNameSerializer.Meta):
+        fields = [*PersonNameSerializer.Meta.fields, "leader_of"]
 
 
 class PartyLeadershipStintInputSerializer(LCCModelSerializer):
