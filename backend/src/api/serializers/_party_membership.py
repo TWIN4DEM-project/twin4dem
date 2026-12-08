@@ -37,11 +37,11 @@ class PartyMembershipDetailSerializer(PersonNameSerializer):
     """A person's party membership history.
 
     The serializer takes the person as a dict, with the membership periods in
-    ``periods``.
+    ``time_frames``.
     """
 
     member_of = PartyMembershipPeriodSerializer(
-        source="periods", many=True, read_only=True
+        source="time_frames", many=True, read_only=True
     )
 
     class Meta(PersonNameSerializer.Meta):

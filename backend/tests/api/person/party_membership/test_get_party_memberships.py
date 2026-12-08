@@ -23,13 +23,13 @@ def test_get_person_without_memberships(admin_client, test_person_one):
 def test_get_membership_without_timeline(
     admin_client, test_person_one, majority_party, make_party_member
 ):
-    period = make_party_member(test_person_one, majority_party)
+    membership_period = make_party_member(test_person_one, majority_party)
 
     response = admin_client.get(_detail_url(test_person_one.id))
 
     assert response.json()["memberOf"] == [
         {
-            "id": period.id,
+            "id": membership_period.id,
             "partyId": majority_party.id,
             "party": majority_party.label,
             "timelineId": None,
@@ -49,7 +49,7 @@ def test_get_membership_once_per_timeline(
     make_party_member,
     dt,
 ):
-    period = make_party_member(
+    membership_period = make_party_member(
         test_person_one,
         majority_party,
         [default_timeline, alternate_timeline],
@@ -62,8 +62,8 @@ def test_get_membership_once_per_timeline(
     start, end = "2010-01-01T00:00:00Z", "2030-01-01T00:00:00Z"
     fields = itemgetter("id", "timelineId", "timeline", "validFrom", "validTo")
     assert [fields(entry) for entry in response.json()["memberOf"]] == [
-        (period.id, default_timeline.id, "default", start, end),
-        (period.id, alternate_timeline.id, "alternate", start, end),
+        (membership_period.id, default_timeline.id, "default", start, end),
+        (membership_period.id, alternate_timeline.id, "alternate", start, end),
     ]
 
 

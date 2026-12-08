@@ -38,9 +38,9 @@ class PartyTimeFrameViewSet(viewsets.GenericViewSet):
         return Response(self.get_serializer(rows, many=True).data)
 
     def retrieve(self, request, *args, **kwargs):
-        """Get a person with all of their periods by their ID.
+        """Get a person with all of their time frames by their ID.
 
-        Unlike :meth:`list`, this method returns all periods of a person, not
+        Unlike :meth:`list`, this method returns all time frames of a person, not
         just the current ones. An unknown person ID returns a 'not found'
         status, while a person ID that the current user should not have access
         to returns 403.
@@ -49,7 +49,7 @@ class PartyTimeFrameViewSet(viewsets.GenericViewSet):
            A person id that is not a number answers 400, because the object
            lookup provided by DRF cannot validate the path parameter.
         """
-        person = self._person_with_periods(self.get_object())
+        person = self._person_with_time_frames(self.get_object())
         return Response(self.get_serializer(person).data)
 
     def get_authenticate_header(self, request):
@@ -81,11 +81,11 @@ class PartyTimeFrameViewSet(viewsets.GenericViewSet):
         PersonService.check_access(self.request.user, person)
         return person
 
-    def _person_with_periods(self, person: Person) -> dict:
-        periods = self._time_frame_rows(
+    def _person_with_time_frames(self, person: Person) -> dict:
+        time_frames = self._time_frame_rows(
             self.time_frame_model.objects.filter(subject__person=person)
         )
-        return {"id": person.id, "name": person.name, "periods": periods}
+        return {"id": person.id, "name": person.name, "time_frames": time_frames}
 
     def _visible_time_frames(self) -> QuerySet:
         time_frames = self.time_frame_model.objects.all()

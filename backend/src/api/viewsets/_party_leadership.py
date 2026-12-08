@@ -174,7 +174,7 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
             raise PartyLeadershipError(
                 person_id, e.messages, status.HTTP_409_CONFLICT
             ) from e
-        return self.get_serializer(self._person_with_periods(person)).data
+        return self.get_serializer(self._person_with_time_frames(person)).data
 
 
 router = routers.SimpleRouter()
