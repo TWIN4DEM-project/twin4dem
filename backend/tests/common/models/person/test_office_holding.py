@@ -6,14 +6,14 @@ pytestmark = pytest.mark.django_db
 
 
 def test_senator(test_person, senat):
-    senator = OfficeHolding.objects.create(person=test_person)
-    senator.spans.occupy(senator, institution=senat)
+    career = OfficeHolding.objects.create(person=test_person)
+    career.spans.occupy(career, institution=senat)
 
-    assert senator is not None
-    assert senator.person == test_person
-    assert test_person.institutional_career == senator
+    assert career is not None
+    assert career.person == test_person
+    assert test_person.institutional_career == career
     assert senat.office_holders.count() == 1
-    assert senat.office_holders.get().subject == senator
+    assert senat.office_holders.get().subject == career
 
     assert test_person.office_spans.count() == 1
     actual = test_person.office_spans.get()
@@ -43,9 +43,9 @@ def test_minister_custom_role(test_person, cabinet):
 
 
 def test_senator_office_span(test_person, senat, dt, django_assert_max_num_queries):
-    senator = OfficeHolding.objects.create(person=test_person)
-    span = senator.spans.occupy(
-        senator, institution=senat, valid_from=dt(2022), valid_to=dt(2025)
+    career = OfficeHolding.objects.create(person=test_person)
+    span = career.spans.occupy(
+        career, institution=senat, valid_from=dt(2022), valid_to=dt(2025)
     )
 
     with django_assert_max_num_queries(1):
@@ -56,24 +56,24 @@ def test_senator_office_span(test_person, senat, dt, django_assert_max_num_queri
 
 
 def test_person_can_hold_offices_sequentially(test_person, cabinet, senat, dt):
-    holding = OfficeHolding.objects.create(person=test_person)
-    minister = holding.spans.occupy(
-        holding, valid_from=dt(2000), valid_to=dt(2010), institution=cabinet
+    career = OfficeHolding.objects.create(person=test_person)
+    minister = career.spans.occupy(
+        career, valid_from=dt(2000), valid_to=dt(2010), institution=cabinet
     )
-    senator = holding.spans.occupy(
-        holding, valid_from=dt(2010), valid_to=dt(2020), institution=senat
+    senator = career.spans.occupy(
+        career, valid_from=dt(2010), valid_to=dt(2020), institution=senat
     )
 
-    assert list(holding.spans.order_by("valid_from")) == [minister, senator]
+    assert list(career.spans.order_by("valid_from")) == [minister, senator]
 
 
 def test_person_can_hold_two_offices_simultaneously(test_person, cabinet, senat, dt):
-    holding = OfficeHolding.objects.create(person=test_person)
-    minister = holding.spans.occupy(
-        holding, valid_from=dt(2000), valid_to=dt(2010), institution=cabinet
+    career = OfficeHolding.objects.create(person=test_person)
+    minister = career.spans.occupy(
+        career, valid_from=dt(2000), valid_to=dt(2010), institution=cabinet
     )
-    senator = holding.spans.occupy(
-        holding, valid_from=dt(2005), valid_to=dt(2015), institution=senat
+    senator = career.spans.occupy(
+        career, valid_from=dt(2005), valid_to=dt(2015), institution=senat
     )
 
-    assert list(holding.spans.order_by("valid_from")) == [minister, senator]
+    assert list(career.spans.order_by("valid_from")) == [minister, senator]
