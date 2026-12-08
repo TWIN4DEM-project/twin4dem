@@ -75,9 +75,7 @@ class NestedOfficeInputSerializer(_OfficeInputSerializer):
         return fields
 
 
-class NestedLeadershipInputSerializer(
-    PartyLeadershipStintInputSerializer
-):
+class NestedLeadershipInputSerializer(PartyLeadershipStintInputSerializer):
     def get_fields(self):
         fields = super().get_fields()
         fields["timeline_ids"].required = True
@@ -138,16 +136,14 @@ class PersonCreateSerializer(PersonSerializer):
         return person
 
     def _create_satellites(
-            self,
-            person,
-            items,
-            field_name,
-            input_name,
-            serializer_class,
+        self,
+        person,
+        items,
+        field_name,
+        input_name,
+        serializer_class,
     ):
-        satellite_serializer = serializer_class(
-            context=self.context
-        )
+        satellite_serializer = serializer_class(context=self.context)
 
         errors = [{} for _ in items]
 
@@ -167,6 +163,4 @@ class PersonCreateSerializer(PersonSerializer):
                 }
 
         if any(errors):
-            raise serializers.ValidationError(
-                {field_name: errors}
-            )
+            raise serializers.ValidationError({field_name: errors})
