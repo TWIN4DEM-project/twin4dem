@@ -12,7 +12,7 @@ from common.models import (
 pytestmark = pytest.mark.django_db
 
 RELATIONS = [
-    pytest.param(OfficeHolding, "office_holding", id="office-holding"),
+    pytest.param(OfficeHolding, "institutional_career", id="office-holding"),
     pytest.param(PartyLeadership, "party_leadership", id="party-leadership"),
     pytest.param(PartyMembership, "party_membership", id="party-membership"),
 ]
