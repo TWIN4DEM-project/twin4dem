@@ -9,6 +9,7 @@ from common.models.timeline import (
     TimelineMap,
     VirtualTimeline,
 )
+from ._person_relation import PersonRelationModel
 
 
 class PartyMembershipQuerySet(TimeFrameSubjectQuerySet):
@@ -46,13 +47,9 @@ class PartyMembershipQuerySet(TimeFrameSubjectQuerySet):
         return PartyPosition.objects.filter(scope & applies).distinct()
 
 
-class PartyMembership(TimeFrameSubject):
+class PartyMembership(PersonRelationModel, TimeFrameSubject):
+    person_related_name = "party_membership"
     sibling_fields = ("person",)
-
-    person = models.ForeignKey(
-        "Person", on_delete=models.CASCADE, related_name="party_membership"
-    )
-
     objects = PartyMembershipQuerySet.as_manager()
 
     def time_frame_label(self) -> str:

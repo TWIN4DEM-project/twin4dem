@@ -43,7 +43,8 @@ def assign_office(dt: Callable[..., datetime]) -> Callable[..., OfficeSpan]:
         is_head: bool = False,
     ) -> OfficeSpan:
         """An office saved without the API, where ``start`` and ``end`` are years."""
-        office = OfficeHolding.objects.create(person=person)
+
+        office, _ = OfficeHolding.objects.get_or_create(person=person)
         return OfficeSpan.objects.occupy(
             office,
             dt(start) if start else None,
