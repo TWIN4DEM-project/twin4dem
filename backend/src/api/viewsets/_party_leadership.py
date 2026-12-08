@@ -1,6 +1,6 @@
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from rest_framework import mixins, routers, serializers, status
+from rest_framework import routers, serializers, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -9,7 +9,7 @@ from api.serializers import (
     PartyLeadershipDetailSerializer,
     PartyLeadershipListSerializer,
 )
-from common.models import PartyLeadershipStint, Person
+from common.models import PartyLeadershipStint
 from ._party_time_frame import PartyTimeFrameViewSet, PersonPath
 
 
@@ -19,7 +19,7 @@ class PartyLeadershipPath(PersonPath):
     stint = serializers.IntegerField(required=False)
 
 
-class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
+class PartyLeadershipViewSet(PartyTimeFrameViewSet):
     time_frame_model = PartyLeadershipStint
     path_serializer_class = PartyLeadershipPath
     http_method_names = ["get", "head", "post", "put", "delete"]
@@ -31,10 +31,6 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
     }
     delete_actions = ("destroy", "destroy_stint")
     delete_path_ids = {"pk": "personId", "stint": "leadershipStintId"}
-
-    @staticmethod
-    def _path_id(value: str) -> int | str:
-        return int(value) if value.isdecimal() else value
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):
@@ -57,20 +53,6 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
         career = self._save(serializer)
         return Response(career, status=status.HTTP_202_ACCEPTED)
 
-    def perform_destroy(self, instance: Person) -> None:
-        """Delete all leadership stints of a person.
-
-        Serves both ``DELETE`` (through ``DestroyModelMixin.destroy``, which
-        answers 204 without a body) and :meth:`update`, which clears the previous
-        stints before adding the new ones.
-
-        .. warning::
-           The person is kept, overriding the mixin's default of deleting the
-           instance. The person's leadership record is kept too, so :meth:`create`
-           reuses it.
-        """
-        instance.leadership_stints.delete()
-
     @action(detail=True, methods=["delete"], url_path=r"(?P<stint>[^/.]+)")
     def destroy_stint(self, request, *args, **kwargs):
         """Delete one leadership stint of a person.
@@ -87,29 +69,6 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
         person = self.get_object()
         get_object_or_404(person.leadership_stints, pk=kwargs["stint"]).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-    def handle_exception(self, exc):
-        """Report failures of the delete actions with the IDs from the URL.
-
-        The body holds ``personId``, ``leadershipStintId`` (for a single stint
-        only) and a ``message`` with every error, like :class:`PartyTimeFrameError`.
-        The status code and headers are those chosen by DRF.
-
-        .. note::
-           The failures are rewritten here rather than in the actions because
-           authentication and path errors happen before an action runs. An
-           ID that is not a number is reported as it was sent.
-        """
-        response = super().handle_exception(exc)
-        if self.action in self.delete_actions:
-            ids = {
-                name: self._path_id(self.kwargs[kwarg])
-                for kwarg, name in self.delete_path_ids.items()
-                if kwarg in self.kwargs
-            }
-            message = " ".join(self._messages(response.data))
-            response.data = {**ids, "message": message}
-        return response
 
 
 router = routers.SimpleRouter()

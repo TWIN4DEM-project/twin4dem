@@ -1,4 +1,4 @@
-from rest_framework import routers
+from rest_framework import routers, status
 
 from api.serializers import (
     PartyMembershipCreateSerializer,
@@ -16,6 +16,13 @@ class PartyMembershipViewSet(PartyTimeFrameViewSet):
         "retrieve": PartyMembershipDetailSerializer,
         "create": PartyMembershipCreateSerializer,
     }
+
+    def handle_exception(self, exc):
+        """Leave ``personId`` out of a 404 body, since the ID matches no person."""
+        response = super().handle_exception(exc)
+        if response.status_code == status.HTTP_404_NOT_FOUND:
+            response.data.pop("personId", None)
+        return response
 
 
 router = routers.SimpleRouter()

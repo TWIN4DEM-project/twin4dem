@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import F, QuerySet
 from django.utils import timezone
-from rest_framework import permissions, serializers, status, viewsets
+from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
@@ -37,22 +37,25 @@ class PersonPath(serializers.Serializer):
     person = serializers.IntegerField()
 
 
-class PartyTimeFrameViewSet(viewsets.GenericViewSet):
+class PartyTimeFrameViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
     """The time frames that link people to parties, such as party leadership stints.
 
     Subclasses name the time frame model in ``time_frame_model`` and the serializer
     of each action in ``action_serializers``. The list shows the current time frames
-    of the people the user may see, retrieve shows all time frames of one person
-    and create adds time frames to one person. The create serializer validates the
-    person into ``person`` and returns the person from ``save``.
+    of the people the user may see, retrieve shows all time frames of one person,
+    create adds time frames to one person and destroy deletes all of them. The create
+    serializer validates the person into ``person`` and returns the person from
+    ``save``.
     """
 
     permission_classes = [permissions.IsAuthenticated]
     # without OPTIONS, because DRF would ask for the serializer of a "metadata" action
-    http_method_names = ["get", "head", "post"]
+    http_method_names = ["get", "head", "post", "delete"]
     path_serializer_class = PersonPath
     time_frame_model: type[TimeFrameModel]
     action_serializers: dict[str, type[serializers.BaseSerializer]]
+    delete_actions = ("destroy",)
+    delete_path_ids = {"pk": "personId"}
 
     @classmethod
     def _messages(cls, errors) -> list[str]:
@@ -61,6 +64,10 @@ class PartyTimeFrameViewSet(viewsets.GenericViewSet):
         if isinstance(errors, list):
             return [message for error in errors for message in cls._messages(error)]
         return [str(errors)]
+
+    @staticmethod
+    def _path_id(value: str) -> int | str:
+        return int(value) if value.isdecimal() else value
 
     def list(self, request, *args, **kwargs):
         rows = self.filter_queryset(self.get_queryset())
@@ -98,6 +105,43 @@ class PartyTimeFrameViewSet(viewsets.GenericViewSet):
         """
         serializer = self._validate(request.data)
         return Response(self._save(serializer), status=status.HTTP_201_CREATED)
+
+    def perform_destroy(self, instance: Person) -> None:
+        """Delete all time frames of a person.
+
+        Serves ``DELETE`` through ``DestroyModelMixin.destroy``, which answers 204
+        without a body.
+
+        .. warning::
+           The person is kept, overriding the mixin's default of deleting the
+           instance. The subject of the time frames (the person's leadership or
+           membership record) is kept too, so :meth:`create` reuses it.
+        """
+        self.time_frame_model.objects.filter(subject__person=instance).delete()
+
+    def handle_exception(self, exc):
+        """Report failures of the actions in ``delete_actions`` with the URL's IDs.
+
+        The body holds the IDs that ``delete_path_ids`` names, such as
+        ``personId``, and a ``message`` with every error, like
+        :class:`PartyTimeFrameError`. The status code and headers are those chosen
+        by DRF.
+
+        .. note::
+           The failures are rewritten here rather than in the actions because
+           authentication and path errors happen before an action runs. An
+           ID that is not a number is reported as it was sent.
+        """
+        response = super().handle_exception(exc)
+        if self.action in self.delete_actions:
+            ids = {
+                name: self._path_id(self.kwargs[kwarg])
+                for kwarg, name in self.delete_path_ids.items()
+                if kwarg in self.kwargs
+            }
+            message = " ".join(self._messages(response.data))
+            response.data = {**ids, "message": message}
+        return response
 
     def get_authenticate_header(self, request):
         return "Session"
