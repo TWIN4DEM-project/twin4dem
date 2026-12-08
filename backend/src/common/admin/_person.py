@@ -19,6 +19,4 @@ class PersonAdmin(admin.ModelAdmin):
             kwargs["queryset"] = Country.objects.filter(
                 user_settings__user=request.user
             )
-        return super().formfield_for_foreignkey(
-            db_field, request, **kwargs
-        )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)

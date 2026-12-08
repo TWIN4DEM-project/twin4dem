@@ -16,7 +16,6 @@ from common.models import (
     VirtualTimeline,
 )
 
-
 pytestmark = pytest.mark.django_db
 
 
@@ -120,9 +119,7 @@ def government() -> Institution:
 
 @pytest.fixture
 def default_timeline(test_settings) -> VirtualTimeline:
-    return test_settings.timelines.get(
-        label=VirtualTimeline.DEFAULT_LABEL
-    )
+    return test_settings.timelines.get(label=VirtualTimeline.DEFAULT_LABEL)
 
 
 # AC1: list, retrieve and head
@@ -140,9 +137,7 @@ def test_list_without_satellites(admin_client, person):
 
     assert response.status_code == 200
 
-    result = next(
-        p for p in response.json() if p["id"] == person.id
-    )
+    result = next(p for p in response.json() if p["id"] == person.id)
 
     assert "memberOf" not in result
     assert "leaderOf" not in result
@@ -167,9 +162,7 @@ def test_head_success_without_body(admin_client, person):
     assert response.content == b""
 
 
-def test_list_filtered_by_country(
-    admin_client, person, user_person
-):
+def test_list_filtered_by_country(admin_client, person, user_person):
     response = admin_client.get(
         list_url(),
         {"country": user_person.country_id},
@@ -187,19 +180,13 @@ def test_list_filtered_by_unknown_country_empty(admin_client):
 
 
 def test_list_invalid_filter_400(admin_client):
-    response = admin_client.get(
-        list_url(), {"country": "Testland"}
-    )
+    response = admin_client.get(list_url(), {"country": "Testland"})
 
     assert response.status_code == 400
-    assert response.json() == {
-        "country": ["A valid integer is required."]
-    }
+    assert response.json() == {"country": ["A valid integer is required."]}
 
 
-@pytest.mark.parametrize(
-    "method", ["get", "head", "put", "delete"]
-)
+@pytest.mark.parametrize("method", ["get", "head", "put", "delete"])
 def test_missing_person_404(admin_client, method):
     response = getattr(admin_client, method)(detail_url(0))
 
@@ -236,9 +223,7 @@ def test_create_without_data_400(admin_client):
     }
 
 
-@pytest.mark.parametrize(
-    "dod", ["1970-01-01", "1980-06-15"]
-)
+@pytest.mark.parametrize("dod", ["1970-01-01", "1980-06-15"])
 def test_create_with_invalid_death_date_400(admin_client, dod):
     response = post(
         admin_client,
@@ -246,13 +231,9 @@ def test_create_with_invalid_death_date_400(admin_client, dod):
     )
 
     assert response.status_code == 400
-    assert response.json() == {
-        "dod": ["Date of death must follow date of birth."]
-    }
+    assert response.json() == {"dod": ["Date of death must follow date of birth."]}
 
-    assert not Person.objects.filter(
-        name="John Smith"
-    ).exists()
+    assert not Person.objects.filter(name="John Smith").exists()
 
 
 def test_update_success(admin_client, person):
@@ -270,12 +251,8 @@ def test_update_success(admin_client, person):
     assert response.json() == person_json(person)
 
 
-@pytest.mark.parametrize(
-    "field", ["memberOf", "leaderOf", "offices"]
-)
-def test_update_with_satellites_400(
-    admin_client, person, field
-):
+@pytest.mark.parametrize("field", ["memberOf", "leaderOf", "offices"])
+def test_update_with_satellites_400(admin_client, person, field):
     response = put(
         admin_client,
         person.id,
@@ -314,18 +291,10 @@ def test_delete_success(admin_client, person):
 # AC2: nested satellite creation
 
 
-def test_create_with_leadership_success(
-    admin_client, majority_party, default_timeline
-):
+def test_create_with_leadership_success(admin_client, majority_party, default_timeline):
     response = post(
         admin_client,
-        person_body(
-            leaderOf=[
-                leadership_body(
-                    majority_party, default_timeline
-                )
-            ]
-        ),
+        person_body(leaderOf=[leadership_body(majority_party, default_timeline)]),
     )
 
     assert response.status_code == 201
@@ -342,16 +311,10 @@ def test_create_with_leadership_success(
     assert response.json()["offices"] == []
 
 
-def test_create_with_office_success(
-    admin_client, government, default_timeline
-):
+def test_create_with_office_success(admin_client, government, default_timeline):
     response = post(
         admin_client,
-        person_body(
-            offices=[
-                office_body(government, default_timeline)
-            ]
-        ),
+        person_body(offices=[office_body(government, default_timeline)]),
     )
 
     assert response.status_code == 201
@@ -378,14 +341,8 @@ def test_create_with_all_available_satellites_success(
     response = post(
         admin_client,
         person_body(
-            leaderOf=[
-                leadership_body(
-                    majority_party, default_timeline
-                )
-            ],
-            offices=[
-                office_body(government, default_timeline)
-            ],
+            leaderOf=[leadership_body(majority_party, default_timeline)],
+            offices=[office_body(government, default_timeline)],
         ),
     )
 
@@ -414,14 +371,8 @@ def test_list_excludes_existing_satellites(
     created = post(
         admin_client,
         person_body(
-            leaderOf=[
-                leadership_body(
-                    majority_party, default_timeline
-                )
-            ],
-            offices=[
-                office_body(government, default_timeline)
-            ],
+            leaderOf=[leadership_body(majority_party, default_timeline)],
+            offices=[office_body(government, default_timeline)],
         ),
     )
 
@@ -433,9 +384,7 @@ def test_list_excludes_existing_satellites(
 
     assert response.status_code == 200
 
-    result = next(
-        p for p in response.json() if p["id"] == person.id
-    )
+    result = next(p for p in response.json() if p["id"] == person.id)
 
     assert result == person_json(person)
 
@@ -460,9 +409,7 @@ def test_create_with_empty_satellites_success(admin_client):
 # AC2: nested validation and atomicity
 
 
-@pytest.mark.parametrize(
-    "field", ["leaderOf", "offices"]
-)
+@pytest.mark.parametrize("field", ["leaderOf", "offices"])
 def test_create_without_nested_timeline_400(
     admin_client,
     majority_party,
@@ -485,9 +432,7 @@ def test_create_without_nested_timeline_400(
 
     assert response.status_code == 400
 
-    assert not Person.objects.filter(
-        name="John Smith"
-    ).exists()
+    assert not Person.objects.filter(name="John Smith").exists()
 
 
 def test_create_with_invalid_office_400_creates_nothing(
@@ -499,11 +444,7 @@ def test_create_with_invalid_office_400_creates_nothing(
     response = post(
         admin_client,
         person_body(
-            leaderOf=[
-                leadership_body(
-                    majority_party, default_timeline
-                )
-            ],
+            leaderOf=[leadership_body(majority_party, default_timeline)],
             offices=[
                 office_body(
                     government,
@@ -516,17 +457,11 @@ def test_create_with_invalid_office_400_creates_nothing(
 
     assert response.status_code == 400
 
-    assert not Person.objects.filter(
-        name="John Smith"
-    ).exists()
+    assert not Person.objects.filter(name="John Smith").exists()
 
-    assert not PartyLeadership.objects.filter(
-        person__name="John Smith"
-    ).exists()
+    assert not PartyLeadership.objects.filter(person__name="John Smith").exists()
 
-    assert not OfficeHolding.objects.filter(
-        person__name="John Smith"
-    ).exists()
+    assert not OfficeHolding.objects.filter(person__name="John Smith").exists()
 
 
 def test_nested_errors_are_reported_in_input_order(
@@ -538,17 +473,13 @@ def test_nested_errors_are_reported_in_input_order(
         admin_client,
         person_body(
             leaderOf=[
-                leadership_body(
-                    majority_party, default_timeline
-                ),
+                leadership_body(majority_party, default_timeline),
                 leadership_body(
                     majority_party,
                     default_timeline,
                     partyId=0,
                 ),
-                leadership_body(
-                    majority_party, default_timeline
-                ),
+                leadership_body(majority_party, default_timeline),
             ]
         ),
     )
@@ -558,18 +489,12 @@ def test_nested_errors_are_reported_in_input_order(
     assert response.json() == {
         "leader_of": [
             {},
-            {
-                "party_id": [
-                    'Invalid pk "0" - object does not exist.'
-                ]
-            },
+            {"party_id": ['Invalid pk "0" - object does not exist.']},
             {},
         ]
     }
 
-    assert not Person.objects.filter(
-        name="John Smith"
-    ).exists()
+    assert not Person.objects.filter(name="John Smith").exists()
 
 
 def test_create_rolls_back_after_persistence_error(
@@ -609,14 +534,8 @@ def test_create_rolls_back_after_persistence_error(
     response = post(
         admin_client,
         person_body(
-            leaderOf=[
-                leadership_body(
-                    majority_party, default_timeline
-                )
-            ],
-            offices=[
-                office_body(government, default_timeline)
-            ],
+            leaderOf=[leadership_body(majority_party, default_timeline)],
+            offices=[office_body(government, default_timeline)],
         ),
     )
 
@@ -630,9 +549,7 @@ def test_create_rolls_back_after_persistence_error(
         OfficeSpan.objects.count(),
     ) == counts_before
 
-    assert not Person.objects.filter(
-        name="John Smith"
-    ).exists()
+    assert not Person.objects.filter(name="John Smith").exists()
 
 
 # AC2: chronological ordering
@@ -665,16 +582,11 @@ def test_detail_shows_leadership_in_chronological_order(
 
     assert response.status_code == 201
 
-    detail = admin_client.get(
-        detail_url(response.json()["id"])
-    )
+    detail = admin_client.get(detail_url(response.json()["id"]))
 
     assert detail.status_code == 200
 
-    assert [
-        stint["validFrom"]
-        for stint in detail.json()["leaderOf"]
-    ] == [
+    assert [stint["validFrom"] for stint in detail.json()["leaderOf"]] == [
         dt(2010),
         dt(2024),
     ]
@@ -709,16 +621,11 @@ def test_detail_shows_offices_in_chronological_order(
 
     assert response.status_code == 201
 
-    detail = admin_client.get(
-        detail_url(response.json()["id"])
-    )
+    detail = admin_client.get(detail_url(response.json()["id"]))
 
     assert detail.status_code == 200
 
-    assert [
-        office["role"]
-        for office in detail.json()["offices"]
-    ] == [
+    assert [office["role"] for office in detail.json()["offices"]] == [
         "Earlier office",
         "Later office",
     ]
@@ -736,14 +643,8 @@ def test_update_preserves_satellites(
     created = post(
         admin_client,
         person_body(
-            leaderOf=[
-                leadership_body(
-                    majority_party, default_timeline
-                )
-            ],
-            offices=[
-                office_body(government, default_timeline)
-            ],
+            leaderOf=[leadership_body(majority_party, default_timeline)],
+            offices=[office_body(government, default_timeline)],
         ),
     )
 
@@ -751,12 +652,8 @@ def test_update_preserves_satellites(
 
     person = Person.objects.get(pk=created.json()["id"])
 
-    leadership_ids = list(
-        person.leadership_stints.values_list("id", flat=True)
-    )
-    office_ids = list(
-        person.office_spans.values_list("id", flat=True)
-    )
+    leadership_ids = list(person.leadership_stints.values_list("id", flat=True))
+    office_ids = list(person.office_spans.values_list("id", flat=True))
 
     response = put(
         admin_client,
@@ -770,13 +667,9 @@ def test_update_preserves_satellites(
 
     assert person.name == "Updated person"
 
-    assert list(
-        person.leadership_stints.values_list("id", flat=True)
-    ) == leadership_ids
+    assert list(person.leadership_stints.values_list("id", flat=True)) == leadership_ids
 
-    assert list(
-        person.office_spans.values_list("id", flat=True)
-    ) == office_ids
+    assert list(person.office_spans.values_list("id", flat=True)) == office_ids
 
 
 # AC2: cascading deletion
@@ -791,14 +684,8 @@ def test_delete_cascades_to_satellites(
     created = post(
         admin_client,
         person_body(
-            leaderOf=[
-                leadership_body(
-                    majority_party, default_timeline
-                )
-            ],
-            offices=[
-                office_body(government, default_timeline)
-            ],
+            leaderOf=[leadership_body(majority_party, default_timeline)],
+            offices=[office_body(government, default_timeline)],
         ),
     )
 
@@ -819,28 +706,18 @@ def test_delete_cascades_to_satellites(
 
     assert not Person.objects.filter(pk=person.pk).exists()
 
-    assert not PartyLeadership.objects.filter(
-        pk=leadership_id
-    ).exists()
+    assert not PartyLeadership.objects.filter(pk=leadership_id).exists()
 
-    assert not PartyLeadershipStint.objects.filter(
-        pk=stint.pk
-    ).exists()
+    assert not PartyLeadershipStint.objects.filter(pk=stint.pk).exists()
 
-    assert not OfficeHolding.objects.filter(
-        pk=holding_id
-    ).exists()
+    assert not OfficeHolding.objects.filter(pk=holding_id).exists()
 
-    assert not OfficeSpan.objects.filter(
-        pk=office.pk
-    ).exists()
+    assert not OfficeSpan.objects.filter(pk=office.pk).exists()
 
     # Related parties and institutions must be preserved.
     assert Party.objects.filter(pk=majority_party.pk).exists()
 
-    assert Institution.objects.filter(
-        pk=government.pk
-    ).exists()
+    assert Institution.objects.filter(pk=government.pk).exists()
 
 
 # AC3: authentication and authorization
@@ -857,9 +734,7 @@ def test_delete_cascades_to_satellites(
         ("delete", True),
     ],
 )
-def test_anonymous_forbidden(
-    client, person, method, on_detail
-):
+def test_anonymous_forbidden(client, person, method, on_detail):
     url = detail_url(person.id) if on_detail else list_url()
 
     response = getattr(client, method)(url)
@@ -872,23 +747,17 @@ def test_list_anonymous_forbidden_message(client):
     response = client.get(list_url())
 
     assert response.status_code == 403
-    assert response.json() == {
-        "detail": str(NotAuthenticated.default_detail)
-    }
+    assert response.json() == {"detail": str(NotAuthenticated.default_detail)}
 
 
-def test_list_without_permissions_shows_own_people(
-    user_client, person, user_person
-):
+def test_list_without_permissions_shows_own_people(user_client, person, user_person):
     response = user_client.get(list_url())
 
     assert response.status_code == 200
     assert response.json() == [person_json(user_person)]
 
 
-def test_list_filtered_by_other_users_country_empty(
-    user_client, person, user_person
-):
+def test_list_filtered_by_other_users_country_empty(user_client, person, user_person):
     response = user_client.get(
         list_url(),
         {"country": person.country_id},
@@ -899,37 +768,25 @@ def test_list_filtered_by_other_users_country_empty(
 
 
 @pytest.mark.parametrize("method", ["get", "head"])
-def test_get_own_person_without_permissions_success(
-    user_client, user_person, method
-):
-    response = getattr(user_client, method)(
-        detail_url(user_person.id)
-    )
+def test_get_own_person_without_permissions_success(user_client, user_person, method):
+    response = getattr(user_client, method)(detail_url(user_person.id))
 
     assert response.status_code == 200
 
 
-def test_create_without_permissions_forbidden(
-    user_client, test_user_country
-):
+def test_create_without_permissions_forbidden(user_client, test_user_country):
     response = post(
         user_client,
         person_body(test_user_country.id),
     )
 
     assert response.status_code == 403
-    assert response.json() == {
-        "detail": str(PermissionDenied.default_detail)
-    }
+    assert response.json() == {"detail": str(PermissionDenied.default_detail)}
 
-    assert not Person.objects.filter(
-        name="John Smith"
-    ).exists()
+    assert not Person.objects.filter(name="John Smith").exists()
 
 
-def test_update_without_permissions_forbidden(
-    user_client, user_person
-):
+def test_update_without_permissions_forbidden(user_client, user_person):
     response = put(
         user_client,
         user_person.id,
@@ -945,23 +802,15 @@ def test_update_without_permissions_forbidden(
     assert user_person.name == "Userland person"
 
 
-def test_delete_without_permissions_forbidden(
-    user_client, user_person
-):
-    response = user_client.delete(
-        detail_url(user_person.id)
-    )
+def test_delete_without_permissions_forbidden(user_client, user_person):
+    response = user_client.delete(detail_url(user_person.id))
 
     assert response.status_code == 403
     assert Person.objects.filter(pk=user_person.pk).exists()
 
 
-@pytest.mark.parametrize(
-    "user_client", [["add_person"]], indirect=True
-)
-def test_create_with_add_permission_success(
-    user_client, test_user_country
-):
+@pytest.mark.parametrize("user_client", [["add_person"]], indirect=True)
+def test_create_with_add_permission_success(user_client, test_user_country):
     response = post(
         user_client,
         person_body(test_user_country.id),
@@ -973,25 +822,17 @@ def test_create_with_add_permission_success(
     assert person.country_id == test_user_country.id
 
 
-@pytest.mark.parametrize(
-    "user_client", [["add_person"]], indirect=True
-)
+@pytest.mark.parametrize("user_client", [["add_person"]], indirect=True)
 def test_create_in_other_users_country_400(user_client):
     response = post(user_client, person_body(country=1))
 
     assert response.status_code == 400
 
-    assert not Person.objects.filter(
-        name="John Smith"
-    ).exists()
+    assert not Person.objects.filter(name="John Smith").exists()
 
 
-@pytest.mark.parametrize(
-    "user_client", [["change_person"]], indirect=True
-)
-def test_update_with_change_permission_success(
-    user_client, user_person
-):
+@pytest.mark.parametrize("user_client", [["change_person"]], indirect=True)
+def test_update_with_change_permission_success(user_client, user_person):
     response = put(
         user_client,
         user_person.id,
@@ -1007,12 +848,8 @@ def test_update_with_change_permission_success(
     assert user_person.name == "Updated person"
 
 
-@pytest.mark.parametrize(
-    "user_client", [["change_person"]], indirect=True
-)
-def test_update_to_other_users_country_400(
-    user_client, user_person
-):
+@pytest.mark.parametrize("user_client", [["change_person"]], indirect=True)
+def test_update_to_other_users_country_400(user_client, user_person):
     original_country = user_person.country_id
 
     response = put(
@@ -1029,30 +866,18 @@ def test_update_to_other_users_country_400(
     assert user_person.name == "Userland person"
 
 
-@pytest.mark.parametrize(
-    "user_client", [["delete_person"]], indirect=True
-)
-def test_delete_with_delete_permission_success(
-    user_client, user_person
-):
-    response = user_client.delete(
-        detail_url(user_person.id)
-    )
+@pytest.mark.parametrize("user_client", [["delete_person"]], indirect=True)
+def test_delete_with_delete_permission_success(user_client, user_person):
+    response = user_client.delete(detail_url(user_person.id))
 
     assert response.status_code == 204
 
     assert not Person.objects.filter(pk=user_person.pk).exists()
 
 
-@pytest.mark.parametrize(
-    "user_client", [["add_person"]], indirect=True
-)
-def test_delete_with_only_add_permission_forbidden(
-    user_client, user_person
-):
-    response = user_client.delete(
-        detail_url(user_person.id)
-    )
+@pytest.mark.parametrize("user_client", [["add_person"]], indirect=True)
+def test_delete_with_only_add_permission_forbidden(user_client, user_person):
+    response = user_client.delete(detail_url(user_person.id))
 
     assert response.status_code == 403
 
@@ -1064,23 +889,15 @@ def test_delete_with_only_add_permission_forbidden(
     [["add_person", "change_person", "delete_person"]],
     indirect=True,
 )
-@pytest.mark.parametrize(
-    "method", ["get", "head", "put", "delete"]
-)
-def test_other_users_person_forbidden(
-    user_client, person, method
-):
-    response = getattr(user_client, method)(
-        detail_url(person.id)
-    )
+@pytest.mark.parametrize("method", ["get", "head", "put", "delete"])
+def test_other_users_person_forbidden(user_client, person, method):
+    response = getattr(user_client, method)(detail_url(person.id))
 
     assert response.status_code == 403
     assert Person.objects.filter(pk=person.pk).exists()
 
 
-def test_superuser_lists_people_of_all_users(
-    admin_client, person, user_person
-):
+def test_superuser_lists_people_of_all_users(admin_client, person, user_person):
     response = admin_client.get(list_url())
 
     assert response.status_code == 200
@@ -1092,19 +909,13 @@ def test_superuser_lists_people_of_all_users(
 
 
 @pytest.mark.parametrize("method", ["get", "head"])
-def test_superuser_gets_other_users_person(
-    admin_client, user_person, method
-):
-    response = getattr(admin_client, method)(
-        detail_url(user_person.id)
-    )
+def test_superuser_gets_other_users_person(admin_client, user_person, method):
+    response = getattr(admin_client, method)(detail_url(user_person.id))
 
     assert response.status_code == 200
 
 
-def test_superuser_creates_in_other_users_country(
-    admin_client, test_user_country
-):
+def test_superuser_creates_in_other_users_country(admin_client, test_user_country):
     response = post(
         admin_client,
         person_body(test_user_country.id),
@@ -1117,9 +928,7 @@ def test_superuser_creates_in_other_users_country(
     assert person.country_id == test_user_country.id
 
 
-def test_superuser_updates_other_users_person(
-    admin_client, user_person
-):
+def test_superuser_updates_other_users_person(admin_client, user_person):
     response = put(
         admin_client,
         user_person.id,
@@ -1135,16 +944,13 @@ def test_superuser_updates_other_users_person(
     assert user_person.name == "Updated person"
 
 
-def test_superuser_deletes_other_users_person(
-    admin_client, user_person
-):
-    response = admin_client.delete(
-        detail_url(user_person.id)
-    )
+def test_superuser_deletes_other_users_person(admin_client, user_person):
+    response = admin_client.delete(detail_url(user_person.id))
 
     assert response.status_code == 204
 
     assert not Person.objects.filter(pk=user_person.pk).exists()
+
 
 def test_create_with_overlapping_leadership_stints_400(
     admin_client,
@@ -1191,6 +997,7 @@ def test_create_with_overlapping_leadership_stints_400(
         PartyLeadershipStint.objects.count(),
     ) == counts_before
 
+
 @pytest.mark.parametrize(
     "user_client",
     ["add_person"],
@@ -1217,6 +1024,7 @@ def test_create_with_offices_without_permission_403(user_client):
     )
 
     assert response.status_code == 403
+
 
 @pytest.mark.parametrize(
     "user_client",

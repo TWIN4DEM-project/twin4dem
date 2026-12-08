@@ -10,6 +10,7 @@ from api.serializers import (
 )
 from api.services import PersonService
 
+
 class CanAddNestedSatellites(permissions.BasePermission):
     message = (
         "Creating nested satellites also requires "
@@ -27,13 +28,14 @@ class CanAddNestedSatellites(permissions.BasePermission):
         }
 
         return all(
-            not request.data.get(field)
-            or request.user.has_perm(permission)
+            not request.data.get(field) or request.user.has_perm(permission)
             for field, permission in nested_permissions.items()
         )
 
+
 class PersonFilter(serializers.Serializer):
     country = serializers.IntegerField(required=False)
+
 
 class PersonViewSet(viewsets.ModelViewSet):
     serializer_class = PersonSerializer
@@ -60,9 +62,7 @@ class PersonViewSet(viewsets.ModelViewSet):
         persons = PersonService.queryset.all().order_by("id")
 
         if self.action == "list" and not self.request.user.is_superuser:
-            persons = persons.filter(
-                country__user_settings__user=self.request.user
-            )
+            persons = persons.filter(country__user_settings__user=self.request.user)
 
         return persons
 
@@ -97,6 +97,7 @@ class PersonViewSet(viewsets.ModelViewSet):
             detail_serializer.data,
             status=status.HTTP_201_CREATED,
         )
+
 
 router = routers.SimpleRouter()
 router.register("person", PersonViewSet, basename="person")
