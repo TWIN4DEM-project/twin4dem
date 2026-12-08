@@ -1,19 +1,19 @@
 from common.models import PartyMembershipPeriod
 from ._party_period import (
-    PartyPeriodSerializer,
+    PartyTimeFrameSerializer,
     PeopleFromPeriodRowsSerializer,
-    PersonPartyPeriodsSerializer,
+    PersonNameSerializer,
 )
 
 
-class PartyMembershipPeriodSerializer(PartyPeriodSerializer):
+class PartyMembershipPeriodSerializer(PartyTimeFrameSerializer):
     """A membership period, repeated for each timeline it applies to."""
 
-    class Meta(PartyPeriodSerializer.Meta):
+    class Meta(PartyTimeFrameSerializer.Meta):
         model = PartyMembershipPeriod
 
 
-class PartyMembershipListSerializer(PersonPartyPeriodsSerializer):
+class PartyMembershipListSerializer(PersonNameSerializer):
     """A person's active party memberships.
 
     With ``many=True``, the serializer works on membership period rows
@@ -25,6 +25,6 @@ class PartyMembershipListSerializer(PersonPartyPeriodsSerializer):
     periods_field = "active_memberships"
     active_memberships = PartyMembershipPeriodSerializer(many=True, read_only=True)
 
-    class Meta(PersonPartyPeriodsSerializer.Meta):
-        fields = [*PersonPartyPeriodsSerializer.Meta.fields, "active_memberships"]
+    class Meta(PersonNameSerializer.Meta):
+        fields = [*PersonNameSerializer.Meta.fields, "active_memberships"]
         list_serializer_class = PeopleFromPeriodRowsSerializer

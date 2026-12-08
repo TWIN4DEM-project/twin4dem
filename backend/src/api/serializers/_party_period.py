@@ -7,10 +7,12 @@ from common.models import Person
 from ._base import LCCModelSerializer
 
 
-class PartyPeriodSerializer(LCCModelSerializer):
-    """A period of a person with a party, repeated for each timeline it applies to.
+class PartyTimeFrameSerializer(LCCModelSerializer):
+    """A time frame linked to a party on a timeline.
 
-    Subclasses name the period model in ``Meta.model``.
+    It serializes any model with time frames linked to a party, which its
+    subclasses name in ``Meta.model``. When no timeline is specified, the
+    timeline is ``"*"``.
     """
 
     party = serializers.CharField(source="party_name", read_only=True)
@@ -32,7 +34,7 @@ class PartyPeriodSerializer(LCCModelSerializer):
         return period["timeline"] if period["timeline"] is not None else "*"
 
 
-class PersonPartyPeriodsSerializer(LCCModelSerializer):
+class PersonNameSerializer(LCCModelSerializer):
     """A person, to which subclasses add the person's periods with a party."""
 
     class Meta:
