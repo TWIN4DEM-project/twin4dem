@@ -70,6 +70,29 @@ class PartyLeadershipViewSet(PartyTimeFrameViewSet):
         get_object_or_404(person.leadership_stints, pk=kwargs["stint"]).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    def handle_exception(self, exc):
+        """Report failures of the delete actions with the IDs from the URL.
+
+        The body holds ``personId``, ``leadershipStintId`` (for a single stint
+        only) and a ``message`` with every error, like :class:`PartyTimeFrameError`.
+        The status code and headers are those chosen by DRF.
+
+        .. note::
+           The failures are rewritten here rather than in the actions because
+           authentication and path errors happen before an action runs. An
+           ID that is not a number is reported as it was sent.
+        """
+        response = super().handle_exception(exc)
+        if self.action in self.delete_actions:
+            ids = {
+                name: self._path_id(self.kwargs[kwarg])
+                for kwarg, name in self.delete_path_ids.items()
+                if kwarg in self.kwargs
+            }
+            message = " ".join(self._messages(response.data))
+            response.data = {**ids, "message": message}
+        return response
+
 
 router = routers.SimpleRouter()
 router.register(

@@ -18,10 +18,16 @@ class PartyMembershipViewSet(PartyTimeFrameViewSet):
     }
 
     def handle_exception(self, exc):
-        """Leave ``personId`` out of a 404 body, since the ID matches no person."""
+        """Report failures of delete per person with the person's ID and a message.
+
+        A 404 body has only the message, since the ID matches no person.
+        """
         response = super().handle_exception(exc)
-        if response.status_code == status.HTTP_404_NOT_FOUND:
-            response.data.pop("personId", None)
+        if self.action == "destroy":
+            body = {"message": " ".join(self._messages(response.data))}
+            if response.status_code != status.HTTP_404_NOT_FOUND:
+                body = {"personId": self._path_id(self.kwargs["pk"]), **body}
+            response.data = body
         return response
 
 

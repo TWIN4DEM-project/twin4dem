@@ -1,3 +1,5 @@
+from abc import ABCMeta, abstractmethod
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import F, QuerySet
@@ -37,11 +39,14 @@ class PersonPath(serializers.Serializer):
     person = serializers.IntegerField()
 
 
-class PartyTimeFrameViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
+class PartyTimeFrameViewSet(
+    mixins.DestroyModelMixin, viewsets.GenericViewSet, metaclass=ABCMeta
+):
     """The time frames that link people to parties, such as party leadership stints.
 
     Subclasses name the time frame model in ``time_frame_model`` and the serializer
-    of each action in ``action_serializers``. The list shows the current time frames
+    of each action in ``action_serializers``, and report failures in
+    :meth:`handle_exception`. The list shows the current time frames
     of the people the user may see, retrieve shows all time frames of one person,
     create adds time frames to one person and destroy deletes all of them. The create
     serializer validates the person into ``person`` and returns the person from
@@ -54,8 +59,6 @@ class PartyTimeFrameViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
     path_serializer_class = PersonPath
     time_frame_model: type[TimeFrameModel]
     action_serializers: dict[str, type[serializers.BaseSerializer]]
-    delete_actions = ("destroy",)
-    delete_path_ids = {"pk": "personId"}
 
     @classmethod
     def _messages(cls, errors) -> list[str]:
@@ -119,29 +122,14 @@ class PartyTimeFrameViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
         """
         self.time_frame_model.objects.filter(subject__person=instance).delete()
 
+    @abstractmethod
     def handle_exception(self, exc):
-        """Report failures of the actions in ``delete_actions`` with the URL's IDs.
+        """Turn a failure into the error body of the subclass's API.
 
-        The body holds the IDs that ``delete_path_ids`` names, such as
-        ``personId``, and a ``message`` with every error, like
-        :class:`PartyTimeFrameError`. The status code and headers are those chosen
-        by DRF.
-
-        .. note::
-           The failures are rewritten here rather than in the actions because
-           authentication and path errors happen before an action runs. An
-           ID that is not a number is reported as it was sent.
+        Subclasses build on DRF's response, which this method returns, through
+        ``super()``.
         """
-        response = super().handle_exception(exc)
-        if self.action in self.delete_actions:
-            ids = {
-                name: self._path_id(self.kwargs[kwarg])
-                for kwarg, name in self.delete_path_ids.items()
-                if kwarg in self.kwargs
-            }
-            message = " ".join(self._messages(response.data))
-            response.data = {**ids, "message": message}
-        return response
+        return super().handle_exception(exc)
 
     def get_authenticate_header(self, request):
         return "Session"
