@@ -32,13 +32,6 @@ class PartyLeadershipViewSet(PartyTimeFrameViewSet):
     delete_actions = ("destroy", "destroy_stint")
     delete_path_ids = {"pk": "personId", "stint": "leadershipStintId"}
 
-<<<<<<< HEAD
-=======
-    @staticmethod
-    def _path_id(value: str) -> int | str:
-        return int(value) if value.isdecimal() else value
-
->>>>>>> main
     @transaction.atomic
     def update(self, request, *args, **kwargs):
         """Replace the leadership stints of a person.
