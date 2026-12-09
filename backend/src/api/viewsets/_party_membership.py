@@ -15,6 +15,7 @@ class PartyMembershipViewSet(PartyTimeFrameViewSet):
         "list": PartyMembershipListSerializer,
         "retrieve": PartyMembershipDetailSerializer,
         "create": PartyMembershipCreateSerializer,
+        "update": PartyMembershipCreateSerializer,
     }
 
     def handle_exception(self, exc):

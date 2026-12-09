@@ -1,4 +1,3 @@
-from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import routers, serializers, status
 from rest_framework.decorators import action
@@ -22,7 +21,6 @@ class PartyLeadershipPath(PersonPath):
 class PartyLeadershipViewSet(PartyTimeFrameViewSet):
     time_frame_model = PartyLeadershipStint
     path_serializer_class = PartyLeadershipPath
-    http_method_names = ["get", "head", "post", "put", "delete"]
     action_serializers = {
         "list": PartyLeadershipListSerializer,
         "retrieve": PartyLeadershipDetailSerializer,
@@ -31,27 +29,6 @@ class PartyLeadershipViewSet(PartyTimeFrameViewSet):
     }
     delete_actions = ("destroy", "destroy_stint")
     delete_path_ids = {"pk": "personId", "stint": "leadershipStintId"}
-
-    @transaction.atomic
-    def update(self, request, *args, **kwargs):
-        """Replace the leadership stints of a person.
-
-        The person is the one in the URL: the ``personId`` of the request body
-        is overridden by it. The response is the same as for :meth:`create`,
-        but with a 202 status.
-
-        .. note::
-           The previous stints are deleted before the new ones are added, so
-           the new stints may occupy the time frames of the old ones. Any
-           error aborts the transaction, so the person keeps the previous
-           stints.
-        """
-        person = self.get_object()
-        self.perform_destroy(person)
-        data = {**request.data, "personId": person.id}
-        serializer = self._validate(data)
-        career = self._save(serializer)
-        return Response(career, status=status.HTTP_202_ACCEPTED)
 
     @action(detail=True, methods=["delete"], url_path=r"(?P<stint>[^/.]+)")
     def destroy_stint(self, request, *args, **kwargs):
