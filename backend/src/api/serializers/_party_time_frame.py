@@ -6,6 +6,12 @@ from rest_framework import serializers
 
 from common.models import Person
 from ._base import LCCModelSerializer
+from ._institution import AllowedTimelineField
+from ._party_position import AllowedPartyField
+from ._timeline import (
+    validate_current_settings_timeline,
+    validate_time_frame_interval,
+)
 
 
 class PartyTimeFrameSerializer(LCCModelSerializer):
@@ -33,6 +39,34 @@ class PartyTimeFrameSerializer(LCCModelSerializer):
 
     def get_timeline(self, time_frame: dict) -> str:
         return time_frame["timeline"] if time_frame["timeline"] is not None else "*"
+
+
+class PartyTimeFrameInputSerializer(LCCModelSerializer):
+    """A time frame linked to a party, as sent to the API.
+
+    It reads the time frames of any model linked to a party, which its
+    subclasses name in ``Meta.model``. When ``timelineIds`` is left out or
+    ``null``, the time frame applies to all timelines. The validated data are
+    the keyword arguments of the time frame query set's ``occupy``, which
+    validates and saves the input data.
+    """
+
+    party_id = AllowedPartyField(source="party")
+    timeline_ids = serializers.ListField(
+        child=AllowedTimelineField(),
+        allow_null=True,
+        required=False,
+        source="timelines",
+    )
+
+    class Meta:
+        fields = ["party_id", "timeline_ids", "valid_from", "valid_to"]
+
+    def validate(self, attrs):
+        attrs["timelines"] = attrs.get("timelines") or []
+        validate_time_frame_interval(attrs.get("valid_from"), attrs.get("valid_to"))
+        validate_current_settings_timeline(self.context["request"], attrs["timelines"])
+        return attrs
 
 
 class PersonNameSerializer(LCCModelSerializer):

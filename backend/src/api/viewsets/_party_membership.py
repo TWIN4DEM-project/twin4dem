@@ -1,6 +1,7 @@
 from rest_framework import routers
 
 from api.serializers import (
+    PartyMembershipCreateSerializer,
     PartyMembershipDetailSerializer,
     PartyMembershipListSerializer,
 )
@@ -13,6 +14,7 @@ class PartyMembershipViewSet(PartyTimeFrameViewSet):
     action_serializers = {
         "list": PartyMembershipListSerializer,
         "retrieve": PartyMembershipDetailSerializer,
+        "create": PartyMembershipCreateSerializer,
     }
 
 

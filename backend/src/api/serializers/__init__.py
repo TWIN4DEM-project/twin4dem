@@ -17,6 +17,7 @@ from api.serializers._party_leadership import (
     PartyLeadershipListSerializer,
 )
 from api.serializers._party_membership import (
+    PartyMembershipCreateSerializer,
     PartyMembershipDetailSerializer,
     PartyMembershipListSerializer,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "PartyLeadershipDetailSerializer",
     "PartyLeadershipListSerializer",
     "PartyListSerializer",
+    "PartyMembershipCreateSerializer",
     "PartyMembershipDetailSerializer",
     "PartyMembershipListSerializer",
     "PartyPositionSummaries",
