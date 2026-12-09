@@ -1,3 +1,4 @@
+.junie/
 data/
 !backend/tests/data/
 .python-version

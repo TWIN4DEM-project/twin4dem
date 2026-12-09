@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ConfigDict
@@ -28,4 +29,5 @@ class SimulationStepResult(BaseModel):
     )
     step_no: int
     simulation_id: int
+    valid_at: datetime | None = None
     results: list[ExecutiveSubmodelResult | VbarSubmodelResult]

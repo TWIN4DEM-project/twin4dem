@@ -1,14 +1,67 @@
 import asyncio
+from datetime import UTC, datetime
 import importlib
 
 from asgiref.sync import async_to_sync
 from celery import shared_task, chain
 from channels.layers import get_channel_layer
 from django.conf import settings
+from django.utils import timezone
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
 
 from common.dto import SimulationStepResult, StepFinishedEvent
 from common.models import Simulation
 from .adapters import AdapterFactory
+from .timestamps import get_step_timestamp_generator
+
+_FIRST_STEP_INDEX = 0
+
+
+class _StepStartPayload(BaseModel):
+    model_config = ConfigDict(
+        validate_by_alias=True, validate_by_name=True, alias_generator=to_camel
+    )
+    valid_at: datetime | None = None
+
+
+def _parse_step_valid_at(data: dict | None) -> datetime | None:
+    if not data:
+        return None
+    payload = _StepStartPayload.model_validate(data)
+    if payload.valid_at is None:
+        return None
+    if settings.USE_TZ and timezone.is_naive(payload.valid_at):
+        return timezone.make_aware(payload.valid_at, UTC)
+    return payload.valid_at
+
+
+def _apply_initial_valid_at(simulation: Simulation, data: dict | None) -> None:
+    if simulation.current_step != _FIRST_STEP_INDEX:
+        return
+    valid_at = _parse_step_valid_at(data)
+    if valid_at is None:
+        return
+    simulation.valid_at = valid_at
+    simulation.save(update_fields=["valid_at"])
+
+
+def _build_step_workflow(
+    channel_name: str,
+    simulation_id: int,
+    step_no: int,
+    valid_at: datetime,
+):
+    step_input = SimulationStepResult(
+        step_no=step_no,
+        simulation_id=simulation_id,
+        valid_at=valid_at,
+        results=[],
+    ).model_dump(mode="json", by_alias=True)
+    return chain(
+        executive_submodel.s(step_input),
+        decide_and_dispatch.s(channel_name),
+    )
 
 
 def send_sync(layer, channel_name, data):
@@ -101,18 +154,11 @@ def run_simulation(
     channel_name: str, simulation_id: int, step_count: int = 1, data=None
 ):
     simulation = Simulation.objects.get(pk=int(simulation_id))
+    _apply_initial_valid_at(simulation, data)
     next_step = simulation.current_step + 1
-    task_input = [
-        SimulationStepResult(step_no=step_no, simulation_id=simulation_id, results=[])
+    timestamps = get_step_timestamp_generator(simulation, start_step=next_step)
+    workflows = [
+        _build_step_workflow(channel_name, simulation_id, step_no, next(timestamps))
         for step_no in range(next_step, next_step + step_count)
     ]
-    workflows = []
-    for step_input in task_input:
-        step_json = step_input.model_dump(mode="json", by_alias=True)
-        workflows.append(
-            chain(
-                executive_submodel.s(step_json),
-                decide_and_dispatch.s(channel_name),
-            )
-        )
     chain(*workflows).apply_async()

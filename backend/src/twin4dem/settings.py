@@ -2,6 +2,7 @@
 Django settings for twin4dem project.
 """
 
+from datetime import timedelta
 import os
 from pathlib import Path
 
@@ -72,6 +73,8 @@ WSGI_APPLICATION = "twin4dem.wsgi.application"
 ASGI_APPLICATION = "twin4dem.asgi.application"
 ADAPTER_FACTORY = "simulator.db.DbAdapters"
 SIMULATION_PERSISTENCE_BACKEND = "simulator.persistence.DjangoSimulationPersistence"
+STEP_TIMESTAMP_GENERATOR = "simulator.timestamps.FixedDeltaTimestampGenerator"
+STEP_TIME_DELTA = timedelta(days=1)
 
 # API
 REST_FRAMEWORK = {

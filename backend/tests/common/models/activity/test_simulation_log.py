@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
@@ -109,3 +111,26 @@ def test_simulation_submodel_log_allows_both_path_and_vbar(
 
     # the assertion verifies the deserialization of data
     assert submodel_log.additional_info == additional_info
+
+
+def test_simulation_log_valid_at_defaults_to_none(log_simulation):
+    log = SimulationLogEntry.objects.create(
+        simulation=log_simulation,
+        approved=True,
+        step_no=1,
+    )
+
+    assert log.valid_at is None
+
+
+def test_simulation_log_persists_valid_at(log_simulation):
+    expected = datetime(2024, 5, 1, 12, 30, tzinfo=UTC)
+    log = SimulationLogEntry.objects.create(
+        simulation=log_simulation,
+        approved=True,
+        step_no=1,
+        valid_at=expected,
+    )
+    log.refresh_from_db()
+
+    assert log.valid_at == expected

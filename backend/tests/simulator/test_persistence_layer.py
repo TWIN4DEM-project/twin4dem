@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -23,6 +23,7 @@ from simulator.persistence import DjangoSimulationPersistence
 
 START_DATE = datetime(2024, 2, 16, 1, 4, 5, 1)
 END_DATE = datetime(2026, 1, 31, 10, 14, 15, 129)
+STEP_VALID_AT = datetime(2024, 5, 1, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -58,10 +59,11 @@ def vbar_result():
 
 @pytest.fixture
 def step_result_factory(simulation):
-    def _make(step_no=1, results=None):
+    def _make(step_no=1, results=None, valid_at=None):
         return SimulationStepResult(
             step_no=step_no,
             simulation_id=simulation.id,
+            valid_at=valid_at,
             results=results or [],
         )
 
@@ -220,3 +222,47 @@ def test_build_submodel_info_rejects_unknown_result_types():
         DjangoSimulationPersistence._build_submodel_info(
             SimpleNamespace(type="bogus", votes={}, vbar=0.5)
         )
+
+
+def test_simulation_step_result_serializes_valid_at_as_camel_case(
+    step_result_factory,
+):
+    step_result = step_result_factory(step_no=1, valid_at=STEP_VALID_AT)
+
+    dumped = step_result.model_dump(mode="json", by_alias=True)
+
+    assert dumped["validAt"] == "2024-05-01T12:00:00Z"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("aggrandisement_path", ["decree"], indirect=True)
+def test_persist_step_stores_valid_at(
+    persistence,
+    simulation,
+    cabinet_result,
+    step_result_factory,
+):
+    step_result = step_result_factory(
+        step_no=1, results=[cabinet_result()], valid_at=STEP_VALID_AT
+    )
+
+    persistence.persist_step(step_result)
+
+    log_entry = SimulationLogEntry.objects.get(simulation=simulation, step_no=1)
+    assert log_entry.valid_at == STEP_VALID_AT
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("aggrandisement_path", ["decree"], indirect=True)
+def test_persist_step_allows_omitted_valid_at(
+    persistence,
+    simulation,
+    cabinet_result,
+    step_result_factory,
+):
+    step_result = step_result_factory(step_no=1, results=[cabinet_result()])
+
+    persistence.persist_step(step_result)
+
+    log_entry = SimulationLogEntry.objects.get(simulation=simulation, step_no=1)
+    assert log_entry.valid_at is None

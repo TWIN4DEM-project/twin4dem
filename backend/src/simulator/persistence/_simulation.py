@@ -59,6 +59,7 @@ class DjangoSimulationPersistence(SimulationPersistence):
                 approved=final_result.approved,
                 last_decision_type=last_decision_type,
                 aggrandisement_path=aggrandisement_path,
+                valid_at=step_result.valid_at,
             )
 
             for result in step_result.results:
