@@ -1,9 +1,7 @@
-from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, routers, serializers, status
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 from api.serializers import (
@@ -13,21 +11,6 @@ from api.serializers import (
 )
 from common.models import PartyLeadershipStint, Person
 from ._party_time_frame import PartyTimeFrameViewSet, PersonPath
-
-
-class PartyLeadershipError(APIException):
-    """A request to add leadership stints to a person is rejected.
-
-    The detail is the error body containing the person's ID and a message.
-    """
-
-    default_code = "party_leadership_error"
-
-    def __init__(self, person_id: int, messages: list[str], status_code: int):
-        super().__init__(" ".join(messages))
-        # DRF turns every scalar detail into text, so the ID is added afterwards
-        self.detail = {"personId": person_id, "message": self.detail}
-        self.status_code = status_code
 
 
 class PartyLeadershipPath(PersonPath):
@@ -49,37 +32,9 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
     delete_actions = ("destroy", "destroy_stint")
     delete_path_ids = {"pk": "personId", "stint": "leadershipStintId"}
 
-    @classmethod
-    def _messages(cls, errors) -> list[str]:
-        if isinstance(errors, dict):
-            errors = list(errors.values())
-        if isinstance(errors, list):
-            return [message for error in errors for message in cls._messages(error)]
-        return [str(errors)]
-
     @staticmethod
     def _path_id(value: str) -> int | str:
         return int(value) if value.isdecimal() else value
-
-    @transaction.atomic
-    def create(self, request, *args, **kwargs):
-        """Add leadership stints to a person.
-
-        If successful, the response is the same as calling :meth:`retrieve`
-        after calling this method. In terms of behavior, all database operations
-        are performed within the same transaction with all-or-nothing semantics.
-
-        .. note::
-           We enforce a single leadership record per person. The leadership
-           record is created when the first leadership stint is recorded for
-           that person. When a leadership stint cannot be created because of
-           a client error (period end is before period start, for example) then
-           a 400 response is returned. When the error is determined by
-           complex model validation constraints, a 409 is returned. Both responses carry
-           the person's ID and a message with every error.
-        """
-        serializer = self._validate(request.data)
-        return Response(self._save(serializer), status=status.HTTP_201_CREATED)
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):
@@ -137,7 +92,7 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
         """Report failures of the delete actions with the IDs from the URL.
 
         The body holds ``personId``, ``leadershipStintId`` (for a single stint
-        only) and a ``message`` with every error, like :class:`PartyLeadershipError`.
+        only) and a ``message`` with every error, like :class:`PartyTimeFrameError`.
         The status code and headers are those chosen by DRF.
 
         .. note::
@@ -155,26 +110,6 @@ class PartyLeadershipViewSet(mixins.DestroyModelMixin, PartyTimeFrameViewSet):
             message = " ".join(self._messages(response.data))
             response.data = {**ids, "message": message}
         return response
-
-    def _validate(self, data: dict) -> PartyLeadershipCreateSerializer:
-        result = self.get_serializer(data=data)
-        if not result.is_valid():
-            raise PartyLeadershipError(
-                data.get("personId"),
-                self._messages(result.errors),
-                status.HTTP_400_BAD_REQUEST,
-            )
-        return result
-
-    def _save(self, input_serializer: PartyLeadershipCreateSerializer) -> dict:
-        try:
-            person = input_serializer.save()
-        except DjangoValidationError as e:
-            person_id = input_serializer.validated_data["person"].id
-            raise PartyLeadershipError(
-                person_id, e.messages, status.HTTP_409_CONFLICT
-            ) from e
-        return self.get_serializer(self._person_with_time_frames(person)).data
 
 
 router = routers.SimpleRouter()

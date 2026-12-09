@@ -1,11 +1,29 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import F, QuerySet
 from django.utils import timezone
-from rest_framework import permissions, serializers, viewsets
+from rest_framework import permissions, serializers, status, viewsets
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 from api.services import PersonService
 from common.models import Person
 from common.models.timeline import TimeFrameModel
+
+
+class PartyTimeFrameError(APIException):
+    """A request to add time frames to a person is rejected.
+
+    The detail is the error body containing the person's ID and a message.
+    """
+
+    default_code = "party_time_frame_error"
+
+    def __init__(self, person_id: int, messages: list[str], status_code: int):
+        super().__init__(" ".join(messages))
+        # DRF turns every scalar detail into text, so the ID is added afterwards
+        self.detail = {"personId": person_id, "message": self.detail}
+        self.status_code = status_code
 
 
 class PartyTimeFrameFilter(serializers.Serializer):
@@ -24,14 +42,25 @@ class PartyTimeFrameViewSet(viewsets.GenericViewSet):
 
     Subclasses name the time frame model in ``time_frame_model`` and the serializer
     of each action in ``action_serializers``. The list shows the current time frames
-    of the people the user may see, while retrieve shows all time frames of one
-    person.
+    of the people the user may see, retrieve shows all time frames of one person
+    and create adds time frames to one person. The create serializer validates the
+    person into ``person`` and returns the person from ``save``.
     """
 
     permission_classes = [permissions.IsAuthenticated]
+    # without OPTIONS, because DRF would ask for the serializer of a "metadata" action
+    http_method_names = ["get", "head", "post"]
     path_serializer_class = PersonPath
     time_frame_model: type[TimeFrameModel]
     action_serializers: dict[str, type[serializers.BaseSerializer]]
+
+    @classmethod
+    def _messages(cls, errors) -> list[str]:
+        if isinstance(errors, dict):
+            errors = list(errors.values())
+        if isinstance(errors, list):
+            return [message for error in errors for message in cls._messages(error)]
+        return [str(errors)]
 
     def list(self, request, *args, **kwargs):
         rows = self.filter_queryset(self.get_queryset())
@@ -51,6 +80,24 @@ class PartyTimeFrameViewSet(viewsets.GenericViewSet):
         """
         person = self._person_with_time_frames(self.get_object())
         return Response(self.get_serializer(person).data)
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        """Add time frames to a person.
+
+        If successful, the response is the same as calling :meth:`retrieve`
+        after calling this method. In terms of behavior, all database operations
+        are performed within the same transaction with all-or-nothing semantics.
+
+        .. note::
+           When a time frame cannot be created because of a client error (a time
+           frame that ends before it starts, for example) then a 400 response is
+           returned. When the error is determined by complex model validation
+           constraints, a 409 is returned. Both responses carry the person's ID
+           and a message with every error.
+        """
+        serializer = self._validate(request.data)
+        return Response(self._save(serializer), status=status.HTTP_201_CREATED)
 
     def get_authenticate_header(self, request):
         return "Session"
@@ -80,6 +127,27 @@ class PartyTimeFrameViewSet(viewsets.GenericViewSet):
         person = super().get_object()
         PersonService.check_access(self.request.user, person)
         return person
+
+    def _validate(self, data: dict) -> serializers.BaseSerializer:
+        result = self.get_serializer(data=data)
+        if not result.is_valid():
+            raise PartyTimeFrameError(
+                data.get("personId"),
+                self._messages(result.errors),
+                status.HTTP_400_BAD_REQUEST,
+            )
+        return result
+
+    def _save(self, input_serializer: serializers.BaseSerializer) -> dict:
+        try:
+            person = input_serializer.save()
+        except DjangoValidationError as e:
+            person_id = input_serializer.validated_data["person"].id
+            raise PartyTimeFrameError(
+                person_id, e.messages, status.HTTP_409_CONFLICT
+            ) from e
+        detail_serializer = self.action_serializers["retrieve"]
+        return detail_serializer(self._person_with_time_frames(person)).data
 
     def _person_with_time_frames(self, person: Person) -> dict:
         time_frames = self._time_frame_rows(
