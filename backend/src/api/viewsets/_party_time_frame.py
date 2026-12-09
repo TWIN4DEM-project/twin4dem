@@ -48,14 +48,14 @@ class PartyTimeFrameViewSet(
     of each action in ``action_serializers``, and report failures in
     :meth:`handle_exception`. The list shows the current time frames
     of the people the user may see, retrieve shows all time frames of one person,
-    create adds time frames to one person and destroy deletes all of them. The create
-    serializer validates the person into ``person`` and returns the person from
-    ``save``.
+    create adds time frames to one person, update replaces them and destroy deletes
+    them all. The serializer of create and update validates the person into
+    ``person`` and returns the person from ``save``.
     """
 
     permission_classes = [permissions.IsAuthenticated]
     # without OPTIONS, because DRF would ask for the serializer of a "metadata" action
-    http_method_names = ["get", "head", "post", "delete"]
+    http_method_names = ["get", "head", "post", "put", "delete"]
     path_serializer_class = PersonPath
     time_frame_model: type[TimeFrameModel]
     action_serializers: dict[str, type[serializers.BaseSerializer]]
@@ -109,11 +109,31 @@ class PartyTimeFrameViewSet(
         serializer = self._validate(request.data)
         return Response(self._save(serializer), status=status.HTTP_201_CREATED)
 
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        """Replace the time frames of a person.
+
+        The person is the one in the URL: the ``personId`` of the request body
+        is overridden by it. The response is the same as for :meth:`create`,
+        but with a 202 status.
+
+        .. note::
+           The previous time frames are deleted before the new ones are added, so
+           the new ones may overlap the old ones. Any error aborts the transaction,
+           so the person keeps the previous time frames.
+        """
+        person = self.get_object()
+        self.perform_destroy(person)
+        data = {**request.data, "personId": person.id}
+        serializer = self._validate(data)
+        return Response(self._save(serializer), status=status.HTTP_202_ACCEPTED)
+
     def perform_destroy(self, instance: Person) -> None:
         """Delete all time frames of a person.
 
-        Serves ``DELETE`` through ``DestroyModelMixin.destroy``, which answers 204
-        without a body.
+        Serves both ``DELETE`` (through ``DestroyModelMixin.destroy``, which
+        answers 204 without a body) and :meth:`update`, which clears the previous
+        time frames before adding the new ones.
 
         .. warning::
            The person is kept, overriding the mixin's default of deleting the
