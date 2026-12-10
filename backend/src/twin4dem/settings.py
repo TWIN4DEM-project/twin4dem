@@ -76,6 +76,7 @@ SIMULATION_PERSISTENCE_BACKEND = "simulator.persistence.DjangoSimulationPersiste
 STEP_TIMESTAMP_GENERATOR = "simulator.timestamps.FixedDeltaTimestampGenerator"
 STEP_TIME_DELTA = timedelta(days=1)
 TIME_FRAME_LOOKUP_STRATEGY = "simulator.timeframes.MostRecentPastTimeFrameLookup"
+TIME_FRAME_SUBJECT_LOOKUP_STRATEGY = "simulator.timeframes.MostRecentPastSubjectLookup"
 
 # API
 REST_FRAMEWORK = {
