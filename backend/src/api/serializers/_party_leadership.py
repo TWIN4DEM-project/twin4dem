@@ -1,19 +1,12 @@
-from rest_framework import serializers
-
-from common.models import PartyLeadership, PartyLeadershipStint
+from common.models import PartyLeadership, PartyLeadershipStint, Person
 from ._base import LCCModelSerializer
-from ._institution import AllowedTimelineField
 from ._party_time_frame import (
+    PartyTimeFrameInputSerializer,
     PartyTimeFrameSerializer,
     PeopleFromTimeFrameRowsSerializer,
     PersonNameSerializer,
 )
-from ._party_position import AllowedPartyField
 from ._person import AllowedPersonField
-from ._timeline import (
-    validate_current_settings_timeline,
-    validate_time_frame_interval,
-)
 
 
 class PartyLeadershipStintSerializer(PartyTimeFrameSerializer):
@@ -57,55 +50,26 @@ class PartyLeadershipDetailSerializer(PersonNameSerializer):
         fields = [*PersonNameSerializer.Meta.fields, "leader_of"]
 
 
-class PartyLeadershipStintInputSerializer(LCCModelSerializer):
-    """A leadership stint to add to a person.
+class PartyLeadershipStintInputSerializer(PartyTimeFrameInputSerializer):
+    """A leadership stint to add to a person."""
 
-    When ``timelineIds`` is left out or ``null`` then the leadership stint is
-    applicable on all timelines. The validated data are the keyword arguments
-    of the time frame query set's ``occupy``, which validates and saves the
-    input data.
-    """
-
-    party_id = AllowedPartyField(source="party")
-    timeline_ids = serializers.ListField(
-        child=AllowedTimelineField(),
-        allow_null=True,
-        required=False,
-        source="timelines",
-    )
-
-    class Meta:
+    class Meta(PartyTimeFrameInputSerializer.Meta):
         model = PartyLeadershipStint
-        fields = ["party_id", "timeline_ids", "valid_from", "valid_to"]
-
-    def validate(self, attrs):
-        attrs["timelines"] = attrs.get("timelines") or []
-        validate_time_frame_interval(attrs.get("valid_from"), attrs.get("valid_to"))
-        validate_current_settings_timeline(self.context["request"], attrs["timelines"])
-        return attrs
 
 
-class PartyLeadershipCreateSerializer(PartyLeadershipDetailSerializer):
+class PartyLeadershipCreateSerializer(LCCModelSerializer):
     """Serialize multiple leadership stints to be added to a person's career.
 
     The request body names the person as ``personId`` and the stints to add
-    as ``stints``, while the response is the person as shown by
-    :class:`PartyLeadershipDetailSerializer`. The input fields are therefore
-    write-only. The person is checked first: see :class:`AllowedPersonField`.
-
-    .. note::
-       ``create`` returns the person, while the response is built from the
-       person's career dict. Serialize that dict rather than reading ``data``
-       after ``save``.
+    as ``stints``. The person is checked first: see :class:`AllowedPersonField`.
     """
 
-    person_id = AllowedPersonField(source="person", write_only=True)
-    stints = PartyLeadershipStintInputSerializer(
-        many=True, allow_empty=False, write_only=True
-    )
+    person_id = AllowedPersonField(source="person")
+    stints = PartyLeadershipStintInputSerializer(many=True, allow_empty=False)
 
-    class Meta(PartyLeadershipDetailSerializer.Meta):
-        fields = ["person_id", *PartyLeadershipDetailSerializer.Meta.fields, "stints"]
+    class Meta:
+        model = Person
+        fields = ["person_id", "stints"]
 
     def create(self, validated_data):
         """Record the stints for the person in a single leadership record.
