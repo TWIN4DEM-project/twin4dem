@@ -20,6 +20,9 @@ def test_create_default_user_settings(test_user):
     assert settings.abstention_threshold == 0.2
     assert settings.data_update_frequency == 10
     assert settings.legislative_path_probability == 0.5
+    assert settings.parliament_majority_proportion == 0.51
+    assert settings.government_connectivity_degree == 3
+    assert settings.seed == 0
 
 
 @pytest.mark.django_db
@@ -30,6 +33,10 @@ def test_create_default_user_settings(test_user):
         (
             "legislative_path_probability",
             "ck_usersettings_legislative_path_probability",
+        ),
+        (
+            "parliament_majority_proportion",
+            "ck_usersettings_parliament_majority_proportion",
         ),
     ],
 )
@@ -84,4 +91,19 @@ def test_court_probability_for_out_of_range(test_settings, oob_value):
     assert (
         str(err_proxy.value)
         == "CHECK constraint failed: ck_usersettings_court_probability_for"
+    )
+
+
+@pytest.mark.django_db
+def test_government_connectivity_degree_must_be_positive(test_user):
+    settings = UserSettings.objects.get(user=test_user)
+
+    with pytest.raises(IntegrityError) as err_proxy:
+        with transaction.atomic():
+            settings.government_connectivity_degree = 0
+            settings.save()
+
+    assert (
+        str(err_proxy.value)
+        == "CHECK constraint failed: ck_usersettings_government_connectivity_degree"
     )

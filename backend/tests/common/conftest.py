@@ -32,12 +32,12 @@ def french_taxonomy(france) -> dict[str, InstitutionKind]:
     """The taxonomy from the 'User Settings — Next' example in the docs."""
     return {
         branch: InstitutionKind.objects.create(
-            country=france, branch=branch, institution_name=type_
+            country=france, branch=branch, institution_name=type_, size=size
         )
-        for branch, type_ in (
-            (InstitutionBranch.EXECUTIVE, "cabinet"),
-            (InstitutionBranch.LEGISLATIVE, "assemblee nationale"),
-            (InstitutionBranch.JUDICIARY, "conseil constitutionnel"),
+        for branch, type_, size in (
+            (InstitutionBranch.EXECUTIVE, "cabinet", 15),
+            (InstitutionBranch.LEGISLATIVE, "assemblee nationale", 100),
+            (InstitutionBranch.JUDICIARY, "conseil constitutionnel", 9),
         )
     }
 

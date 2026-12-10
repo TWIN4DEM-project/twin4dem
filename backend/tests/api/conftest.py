@@ -37,6 +37,7 @@ def user_kind(test_user_country) -> InstitutionKind:
         country=test_user_country,
         branch=InstitutionBranch.EXECUTIVE,
         institution_name="cabinet",
+        size=10,
     )
 
 
@@ -47,6 +48,7 @@ def senate_kind() -> InstitutionKind:
         country_id=1,
         branch=InstitutionBranch.LEGISLATIVE,
         institution_name="senate",
+        size=136,
     )
 
 

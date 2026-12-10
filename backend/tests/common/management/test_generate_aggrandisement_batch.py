@@ -292,6 +292,7 @@ def test_country_with_partial_institutions_reports_only_missing_branch(
         country=barren_country,
         branch=InstitutionBranch.EXECUTIVE,
         institution_name="cabinet",
+        size=3,
     )
     Institution.objects.create(kind=cabinet_kind, label="Cabinet", size=3)
     out, err = StringIO(), StringIO()

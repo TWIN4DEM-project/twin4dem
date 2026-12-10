@@ -15,7 +15,7 @@ class InstitutionKindSerializer(LCCModelSerializer):
 
     class Meta:
         model = InstitutionKind
-        fields = ["id", "name", "country", "branch", "institutions"]
+        fields = ["id", "name", "country", "branch", "size", "institutions"]
         validators = [
             UniqueTogetherValidator(
                 queryset=InstitutionKind.objects.all(),

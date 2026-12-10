@@ -30,8 +30,10 @@ def test_get_by_id_success(admin_client):
         "abstentionThreshold": 0.1,
         "courtProbabilityFor": 0.5,
         "dataUpdateFrequency": 10,
+        "governmentConnectivityDegree": 3,
         "governmentProbabilityFor": 0.7,
         "parliamentMajorityProbabilityFor": 0.5,
+        "parliamentMajorityProportion": 0.51,
         "parliamentOppositionProbabilityFor": 0.5,
         "id": 1,
         "label": "test_admin settings",
@@ -41,6 +43,7 @@ def test_get_by_id_success(admin_client):
             {"id": 1, "label": "majority", "position": "majority"},
             {"id": 2, "label": "opposition", "position": "opposition"},
         ],
+        "seed": 0,
         "socialInfluenceSusceptibility": 0.5,
         "userId": 1,
     }
