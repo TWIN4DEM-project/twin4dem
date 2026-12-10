@@ -2,15 +2,14 @@ from typing import TYPE_CHECKING
 from django.db import models
 
 from ..timeline import TimeFrameSubject, TimeFrameModel
+from ._person_relation import PersonRelationModel
 
 if TYPE_CHECKING:
     from ._person import Person
 
 
-class OfficeHolding(TimeFrameSubject):
-    person = models.ForeignKey(
-        "Person", on_delete=models.CASCADE, null=False, related_name="offices"
-    )
+class OfficeHolding(PersonRelationModel, TimeFrameSubject):
+    person_related_name = "institutional_career"
     sibling_fields = ("person",)
 
     def time_frame_label(self) -> str:
