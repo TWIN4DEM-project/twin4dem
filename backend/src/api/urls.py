@@ -13,6 +13,7 @@ from api.viewsets import (
     person_router,
     simulation_router,
     institution_router,
+    timeline_router,
 )
 
 
@@ -35,5 +36,6 @@ urlpatterns = format_suffix_patterns(
         *party_position_router.urls,
         *person_router.urls,
         *simulation_router.urls,
+        *timeline_router.urls,
     ]
 )

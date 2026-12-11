@@ -42,6 +42,7 @@ from api.serializers._simulation_log import (
     SimulationSubmodelLogSerializer,
 )
 from api.serializers._user_settings import UserSettingsSerializer
+from api.serializers._virtual_timeline import VirtualTimelineSerializer
 
 __all__ = [
     "AllowedPersonField",
@@ -73,4 +74,5 @@ __all__ = [
     "SimulationSubmodelLogSerializer",
     "SimulationWithVoteStateSerializer",
     "UserSettingsSerializer",
+    "VirtualTimelineSerializer",
 ]
