@@ -6,14 +6,9 @@ from common.models import (
     Institution,
     InstitutionBranch,
     InstitutionKind,
-    OfficeHolding,
-    OfficeSpan,
-    Party,
     PartyPosition,
-    PartyPositionTimeFrame,
     PartyPositionType,
     PathSubmodelInfo,
-    Person,
     SimulationLogEntry,
     SimulationSubmodelLogEntry,
     SubmodelType,
@@ -52,53 +47,6 @@ def previous_votes(world_simulation):
         additional_info=PathSubmodelInfo(path="decree", votes=votes),
     )
     return votes
-
-
-@pytest.fixture
-def add_office_span(default_country, dt):
-    def _(
-        institution: Institution,
-        name: str,
-        *,
-        is_head: bool = False,
-        valid_from=(2020,),
-        valid_to=None,
-    ) -> OfficeSpan:
-        person = Person.objects.create(name=name, country=default_country)
-        holding = OfficeHolding.objects.create(person=person)
-        return OfficeSpan.objects.create_for(
-            holding,
-            institution=institution,
-            is_head=is_head,
-            valid_from=dt(*valid_from),
-            valid_to=dt(*valid_to) if valid_to else None,
-        )
-
-    return _
-
-
-@pytest.fixture
-def add_party_position(default_country, dt):
-    def _(
-        label: str,
-        position: PartyPositionType,
-        *,
-        chamber: Institution | None = None,
-        valid_from=(2020,),
-        valid_to=None,
-    ) -> PartyPosition:
-        party, _ = Party.objects.get_or_create(country=default_country, label=label)
-        pos = PartyPosition.objects.create(
-            party=party, chamber=chamber, position=position
-        )
-        PartyPositionTimeFrame.objects.create_for(
-            pos,
-            valid_from=dt(*valid_from),
-            valid_to=dt(*valid_to) if valid_to else None,
-        )
-        return pos
-
-    return _
 
 
 def test_init_submodel_with_expected_params_and_prev_votes(
@@ -168,8 +116,8 @@ def test_resolves_partial_office_spans_and_synthetic_ministers(
         payload={"connectivity_degree": 2, "probability_for": 1.0},
         valid_from=(2020,),
     )
-    pm_span = add_office_span(cab, "PM", is_head=True)
-    m_span = add_office_span(cab, "Fin", is_head=False)
+    pm_span = add_office_span(cab, "PM", is_head=True, valid_from=(2020,))
+    m_span = add_office_span(cab, "Fin", is_head=False, valid_from=(2020,))
 
     gov = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
@@ -188,9 +136,9 @@ def test_raises_when_office_spans_exceed_size(
     cab = make_institution(
         InstitutionBranch.EXECUTIVE, "tiny", size=2, valid_from=(2020,)
     )
-    add_office_span(cab, "A")
-    add_office_span(cab, "B")
-    add_office_span(cab, "C")
+    add_office_span(cab, "A", valid_from=(2020,))
+    add_office_span(cab, "B", valid_from=(2020,))
+    add_office_span(cab, "C", valid_from=(2020,))
 
     with pytest.raises(AmbiguousResolutionError):
         sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))

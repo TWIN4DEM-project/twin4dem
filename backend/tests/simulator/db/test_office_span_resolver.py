@@ -3,8 +3,6 @@ import pytest
 from common.models import (
     Institution,
     InstitutionBranch,
-    OfficeHolding,
-    OfficeSpan,
     Person,
 )
 from simulator.db._resolvers import AmbiguousResolutionError, OfficeSpanResolver
@@ -15,33 +13,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def cabinet(make_institution) -> Institution:
     return make_institution(InstitutionBranch.EXECUTIVE, "test-cab", size=3)
-
-
-@pytest.fixture
-def add_office_span(default_country, dt):
-    def _(
-        institution: Institution,
-        name: str,
-        *,
-        is_head: bool = False,
-        valid_from=None,
-        valid_to=None,
-        timelines=(),
-        person: Person | None = None,
-    ) -> OfficeSpan:
-        holder = person or Person.objects.create(name=name, country=default_country)
-        holding, _ = OfficeHolding.objects.get_or_create(person=holder)
-        span = OfficeSpan.objects.create_for(
-            holding,
-            institution=institution,
-            is_head=is_head,
-            valid_from=dt(*valid_from) if valid_from else None,
-            valid_to=dt(*valid_to) if valid_to else None,
-        )
-        span.timelines.set(timelines)
-        return span
-
-    return _
 
 
 def test_returns_empty_when_no_spans(world_simulation, cabinet, dt):
