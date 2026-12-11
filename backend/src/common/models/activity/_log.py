@@ -32,6 +32,7 @@ class SimulationLogEntry(models.Model):
     aggrandisement_path = models.CharField(
         choices=AggrandisementPathType.choices, null=True, blank=True, default=None
     )
+    valid_at = models.DateTimeField(null=True, blank=True, default=None)
 
     def save(self, *args, **kwargs):
         self.full_clean()
