@@ -142,7 +142,9 @@ def decide_and_dispatch(self, step_result: SimulationStepResult, channel_name: s
 def executive_submodel(step_result: SimulationStepResult):
     factory = get_adapter_factory()
     gov = factory.new_government_adapter().convert(
-        step_result.simulation_id, step_no=step_result.step_no
+        step_result.simulation_id,
+        step_no=step_result.step_no,
+        valid_at=step_result.valid_at,
     )
     cabinet_result = gov.step()
     step_result.results.append(cabinet_result)

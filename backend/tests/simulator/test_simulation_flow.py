@@ -6,28 +6,29 @@ from celery import Task
 from django.conf import settings
 
 from common.dto import SimulationStepResult
-from common.models import SimulationLogEntry, InstitutionBranch
+from common.models import SimulationLogEntry
 from simulator.persistence import get_simulation_persistence
 from simulator.tasks import executive_submodel, run_simulation, subsequent_submodel
 
 
 @pytest.mark.django_db
-def test_step_by_step_simulation_persists_flow(load_simulation, simulation_institution):
+def test_step_by_step_simulation_persists_flow(load_simulation):
     simulation = load_simulation(
         "complete/legislative_simulation.json", simulation_id=1
     )
-    cabinet = simulation_institution(simulation, InstitutionBranch.EXECUTIVE)
 
     # always take the legislative path, so the parliament votes in every step
-    simulation.user_settings.legislative_path_probability = 1.0
-    cabinet.ministers.all().update(
-        personal_opinion=1, appointing_group_opinion=1, supporting_group_opinion=1
-    )
     simulation.office_retention_sensitivity = 25.0
     simulation.save(update_fields=["office_retention_sensitivity"])
+    simulation.user_settings.legislative_path_probability = 1.0
+    simulation.user_settings.government_probability_for = 1.0
     simulation.user_settings.abstention_threshold = 0.0
     simulation.user_settings.save(
-        update_fields=["abstention_threshold", "legislative_path_probability"]
+        update_fields=[
+            "abstention_threshold",
+            "government_probability_for",
+            "legislative_path_probability",
+        ]
     )
 
     persistence = get_simulation_persistence()
@@ -55,22 +56,21 @@ def test_step_by_step_simulation_persists_flow(load_simulation, simulation_insti
 
 
 @pytest.mark.django_db
-def test_simulation_flow_persists_advancing_valid_at(
-    load_simulation, simulation_institution
-):
+def test_simulation_flow_persists_advancing_valid_at(load_simulation):
     simulation = load_simulation(
         "complete/legislative_simulation.json", simulation_id=1
     )
-    cabinet = simulation_institution(simulation, InstitutionBranch.EXECUTIVE)
-    simulation.user_settings.legislative_path_probability = 1.0
-    cabinet.ministers.all().update(
-        personal_opinion=1, appointing_group_opinion=1, supporting_group_opinion=1
-    )
     simulation.office_retention_sensitivity = 25.0
     simulation.save(update_fields=["office_retention_sensitivity"])
+    simulation.user_settings.legislative_path_probability = 1.0
+    simulation.user_settings.government_probability_for = 1.0
     simulation.user_settings.abstention_threshold = 0.0
     simulation.user_settings.save(
-        update_fields=["abstention_threshold", "legislative_path_probability"]
+        update_fields=[
+            "abstention_threshold",
+            "government_probability_for",
+            "legislative_path_probability",
+        ]
     )
 
     anchor_iso = "2024-06-01T00:00:00Z"
