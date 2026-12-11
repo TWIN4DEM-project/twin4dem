@@ -149,6 +149,7 @@ def foreign_chamber(test_settings) -> Institution:
         country=otherland,
         branch=InstitutionBranch.LEGISLATIVE,
         institution_name="parliament",
+        size=50,
     )
     return Institution.objects.create(kind=kind, label="Otherland parliament", size=50)
 
@@ -170,6 +171,7 @@ def user_chamber(test_user_country) -> Institution:
         country=test_user_country,
         branch=InstitutionBranch.LEGISLATIVE,
         institution_name="parliament",
+        size=50,
     )
     return Institution.objects.create(kind=kind, label="Userland parliament", size=50)
 

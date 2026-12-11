@@ -65,6 +65,7 @@ class RandomSimulationBuilder(SimulationBuilder):
             country=country,
             branch=InstitutionBranch.EXECUTIVE,
             institution_name=self._cabinet_type,
+            defaults={"size": self._cabinet_size},
         )
         cabinet_institution = Institution.objects.create(
             kind=kind,
@@ -123,6 +124,7 @@ class RandomSimulationBuilder(SimulationBuilder):
             country=country,
             branch=InstitutionBranch.LEGISLATIVE,
             institution_name=self._chamber_type,
+            defaults={"size": self._parliament_size},
         )
         parliament_institution = Institution.objects.create(
             kind=kind,
@@ -190,6 +192,7 @@ class RandomSimulationBuilder(SimulationBuilder):
             country=country,
             branch=InstitutionBranch.JUDICIARY,
             institution_name=self._court_type,
+            defaults={"size": self._court_size},
         )
         court_institution = Institution.objects.create(
             kind=kind,

@@ -40,21 +40,25 @@ def test_country_declares_taxonomy(france):
                 country=france,
                 branch=InstitutionBranch.EXECUTIVE,
                 institution_name="cabinet",
+                size=15,
             ),
             InstitutionKind(
                 country=france,
                 branch=InstitutionBranch.LEGISLATIVE,
                 institution_name="assemblee nationale",
+                size=577,
             ),
             InstitutionKind(
                 country=france,
                 branch=InstitutionBranch.LEGISLATIVE,
                 institution_name="senat",
+                size=348,
             ),
             InstitutionKind(
                 country=france,
                 branch=InstitutionBranch.JUDICIARY,
                 institution_name="conseil constitutionnel",
+                size=9,
             ),
         ]
     )
@@ -74,6 +78,7 @@ def test_taxonomy_type_is_unique_per_country(france):
         country=france,
         branch=InstitutionBranch.EXECUTIVE,
         institution_name="cabinet",
+        size=15,
     )
 
     with pytest.raises(IntegrityError) as err_proxy:
@@ -82,6 +87,7 @@ def test_taxonomy_type_is_unique_per_country(france):
                 country=france,
                 branch=InstitutionBranch.JUDICIARY,
                 institution_name="cabinet",
+                size=9,
             )
 
     assert str(err_proxy.value) == (
@@ -95,7 +101,7 @@ def test_taxonomy_branch_rejected_by_database(france):
     with pytest.raises(IntegrityError) as err_proxy:
         with transaction.atomic():
             InstitutionKind.objects.create(
-                country=france, branch="monarchy", institution_name="crown"
+                country=france, branch="monarchy", institution_name="crown", size=1
             )
 
     assert str(err_proxy.value) == (
@@ -106,7 +112,7 @@ def test_taxonomy_branch_rejected_by_database(france):
 @pytest.mark.django_db
 def test_taxonomy_branch_rejected_by_validation(france):
     taxonomy = InstitutionKind(
-        country=france, branch="monarchy", institution_name="crown"
+        country=france, branch="monarchy", institution_name="crown", size=1
     )
 
     with pytest.raises(ValidationError) as err_proxy:
@@ -116,9 +122,43 @@ def test_taxonomy_branch_rejected_by_validation(france):
 
 
 @pytest.mark.django_db
+def test_taxonomy_size_zero_rejected_by_database(france):
+    with pytest.raises(IntegrityError) as err_proxy:
+        with transaction.atomic():
+            InstitutionKind.objects.create(
+                country=france,
+                branch=InstitutionBranch.EXECUTIVE,
+                institution_name="cabinet",
+                size=0,
+            )
+
+    assert str(err_proxy.value) == (
+        "CHECK constraint failed: ck_institutionkind_size_positive"
+    )
+
+
+@pytest.mark.django_db
+def test_taxonomy_size_zero_rejected_by_validation(france):
+    taxonomy = InstitutionKind(
+        country=france,
+        branch=InstitutionBranch.EXECUTIVE,
+        institution_name="cabinet",
+        size=0,
+    )
+
+    with pytest.raises(ValidationError) as err_proxy:
+        taxonomy.full_clean()
+
+    assert "size" in err_proxy.value.message_dict
+
+
+@pytest.mark.django_db
 def test_deleting_country_deletes_taxonomy(france):
     taxonomy = InstitutionKind.objects.create(
-        country=france, branch=InstitutionBranch.EXECUTIVE, institution_name="cabinet"
+        country=france,
+        branch=InstitutionBranch.EXECUTIVE,
+        institution_name="cabinet",
+        size=15,
     )
 
     france.delete()

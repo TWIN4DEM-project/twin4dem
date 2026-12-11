@@ -29,7 +29,9 @@ def write_country(
     saved_country = _find_or_create_country(api, settings_id, country.name)
     chambers = []
     for branch, institution, instance in institutions:
-        kind = _find_or_create_kind(api, saved_country, institution.name, branch)
+        kind = _find_or_create_kind(
+            api, saved_country, institution.name, branch, instance.size
+        )
         if isinstance(instance, contracts.Cabinet):
             label = instance.name
         else:
@@ -69,14 +71,14 @@ def _find_or_create_country(api: Api, settings_id: int, name: str) -> dict:
 
 
 def _find_or_create_kind(
-    api: Api, country: dict, name: str, branch: InstitutionBranch
+    api: Api, country: dict, name: str, branch: InstitutionBranch, size: int
 ) -> dict:
     for found in api.list("institution-kind", country=country["id"], branch=branch):
         if found["name"] == name:
             return found
     return api.create(
         "institution-kind",
-        {"country": country["id"], "name": name, "branch": branch},
+        {"country": country["id"], "name": name, "branch": branch, "size": size},
         f"{branch} institution '{name}' of {country['name']}",
     )
 

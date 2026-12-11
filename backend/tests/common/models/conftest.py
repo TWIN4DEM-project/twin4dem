@@ -21,7 +21,10 @@ def test_country(django_db_setup, django_db_blocker) -> Country:
 @pytest.fixture
 def senat(france) -> Institution:
     taxonomy = InstitutionKind.objects.create(
-        country=france, branch=InstitutionBranch.LEGISLATIVE, institution_name="senat"
+        country=france,
+        branch=InstitutionBranch.LEGISLATIVE,
+        institution_name="senat",
+        size=348,
     )
     return Institution.objects.create(
         kind=taxonomy,
