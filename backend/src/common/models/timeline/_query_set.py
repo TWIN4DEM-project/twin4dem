@@ -29,7 +29,7 @@ class TimeFrameQuerySet(models.QuerySet):
             Q(valid_to__isnull=True) | Q(valid_to__gt=at),
         )
 
-    def on_timeline(self, timeline: VirtualTimeline) -> "TimeFrameQuerySet":
+    def on_timeline(self, timeline: VirtualTimeline | int) -> "TimeFrameQuerySet":
         """The frames that apply to the timeline (linked or unrestricted)."""
         return self.filter(Q(timelines=timeline) | Q(timelines__isnull=True)).distinct()
 
