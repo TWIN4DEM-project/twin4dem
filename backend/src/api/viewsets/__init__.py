@@ -8,6 +8,7 @@ from ._party_membership import router as party_membership_router
 from ._party_position import router as party_position_router
 from ._person import router as person_router
 from ._simulation import router as simulation_router
+from ._virtual_timeline import router as timeline_router
 
 
 __all__ = [
@@ -21,4 +22,5 @@ __all__ = [
     "party_position_router",
     "person_router",
     "simulation_router",
+    "timeline_router",
 ]
