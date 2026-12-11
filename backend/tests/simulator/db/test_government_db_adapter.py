@@ -1,42 +1,27 @@
-from random import random
-from unittest.mock import patch, call, ANY
+from unittest.mock import ANY, call, patch
 
 import pytest
 
 from common.models import (
+    Institution,
     InstitutionBranch,
+    InstitutionKind,
+    PartyPosition,
+    PartyPositionType,
+    PathSubmodelInfo,
     SimulationLogEntry,
     SimulationSubmodelLogEntry,
     SubmodelType,
-    PathSubmodelInfo,
-    MinisterBelief,
-    PartyPositionType,
-    SimulationInstitution,
 )
-import simulator.db._adapter as adapter_module
 from simulator.db import GovernmentDbAdapter
+from simulator.db._resolvers import AmbiguousResolutionError
+
+pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def previous_votes(simulation, cabinet):
-    # randomize votes per test call
-    result = {
-        str(minister.id): int(random() > 0.75) for minister in cabinet.ministers.all()
-    }
-    log_entry = SimulationLogEntry.objects.create(
-        simulation=simulation,
-        approved=False,
-        step_no=1,
-        last_decision_type=SubmodelType.EXECUTIVE,
-        aggrandisement_path=None,
-    )
-    SimulationSubmodelLogEntry.objects.create(
-        log_entry=log_entry,
-        submodel_type=SubmodelType.EXECUTIVE,
-        approved=False,
-        additional_info=PathSubmodelInfo(path=None, votes=result),
-    )
-    return result
+def sut():
+    return GovernmentDbAdapter()
 
 
 @pytest.fixture
@@ -46,22 +31,35 @@ def executive_submodel_mock():
 
 
 @pytest.fixture
-def sut():
-    return GovernmentDbAdapter()
+def previous_votes(world_simulation):
+    votes = {"-1": 1, "-2": 0, "101": 1}
+    log_entry = SimulationLogEntry.objects.create(
+        simulation=world_simulation,
+        approved=True,
+        step_no=1,
+        last_decision_type=SubmodelType.EXECUTIVE,
+        aggrandisement_path="decree",
+    )
+    SimulationSubmodelLogEntry.objects.create(
+        log_entry=log_entry,
+        submodel_type=SubmodelType.EXECUTIVE,
+        approved=True,
+        additional_info=PathSubmodelInfo(path="decree", votes=votes),
+    )
+    return votes
 
 
-def test_government_db_adapter_init_submodel_with_expected_params(
-    sut, simulation, cabinet, previous_votes, executive_submodel_mock
+def test_init_submodel_with_expected_params_and_prev_votes(
+    sut, world_simulation, previous_votes, executive_submodel_mock, dt
 ):
-    sut.convert(simulation.id)
+    sut.convert(world_simulation.id, step_no=2, valid_at=dt(2022))
 
-    assert executive_submodel_mock.call_count == 1
     assert executive_submodel_mock.call_args_list == [
         call(
-            pact=simulation.user_settings.legislative_path_probability,
-            alpha=simulation.social_influence_susceptibility,
-            gamma=simulation.office_retention_sensitivity,
-            epsilon=simulation.user_settings.abstention_threshold,
+            pact=world_simulation.user_settings.legislative_path_probability,
+            alpha=world_simulation.social_influence_susceptibility,
+            gamma=world_simulation.office_retention_sensitivity,
+            epsilon=world_simulation.user_settings.abstention_threshold,
             ministers=ANY,
             network=ANY,
             previous_votes=previous_votes,
@@ -69,18 +67,17 @@ def test_government_db_adapter_init_submodel_with_expected_params(
     ]
 
 
-def test_government_db_adapter_init_submodel_without_prev_results(
-    sut, simulation, cabinet, executive_submodel_mock
+def test_init_submodel_without_prev_results(
+    sut, world_simulation, executive_submodel_mock
 ):
-    sut.convert(simulation.id)
+    sut.convert(world_simulation.id)
 
-    assert executive_submodel_mock.call_count == 1
     assert executive_submodel_mock.call_args_list == [
         call(
-            pact=simulation.user_settings.legislative_path_probability,
-            alpha=simulation.social_influence_susceptibility,
-            gamma=simulation.office_retention_sensitivity,
-            epsilon=simulation.user_settings.abstention_threshold,
+            pact=world_simulation.user_settings.legislative_path_probability,
+            alpha=world_simulation.social_influence_susceptibility,
+            gamma=world_simulation.office_retention_sensitivity,
+            epsilon=world_simulation.user_settings.abstention_threshold,
             ministers=ANY,
             network=ANY,
             previous_votes={},
@@ -88,93 +85,178 @@ def test_government_db_adapter_init_submodel_without_prev_results(
     ]
 
 
-def test_minister_personal_opinion_stable_across_conversions(
-    sut, simulation, monkeypatch
+def test_falls_back_to_institution_kind_and_settings_when_no_institution(
+    sut, world_simulation, default_country, test_settings, dt
 ):
-    phase = {"value": 0.9}
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
+    ).delete()
+    test_settings.government_connectivity_degree = 2
+    test_settings.save(update_fields=["government_connectivity_degree"])
 
-    def fake_random_gauss(center, spread=1.0, lo=0.0, hi=1.0):
-        return phase["value"]
+    gov = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
-    monkeypatch.setattr(adapter_module, "_random_gauss", fake_random_gauss)
-
-    gov_first = sut.convert(simulation.id)
-    opinions_first = {m.id: m.belief.o_i for m in gov_first.ministers}
-
-    phase["value"] = 0.1
-    gov_second = sut.convert(simulation.id)
-    opinions_second = {m.id: m.belief.o_i for m in gov_second.ministers}
-
-    assert opinions_first == opinions_second
+    assert [m.id for m in gov.ministers] == [-idx for idx in range(1, 16)]
+    assert sum(m.is_pm for m in gov.ministers) == 1
+    for m in gov.ministers:
+        if not m.is_pm:
+            assert 1 <= len(gov.network[m.id]) <= 2
 
 
-@pytest.fixture
-def step_no():
-    return 3
+def test_resolves_partial_office_spans_and_synthetic_ministers(
+    sut, world_simulation, default_country, make_institution, add_office_span, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
+    ).delete()
+    cab = make_institution(
+        InstitutionBranch.EXECUTIVE,
+        "dyn-cab",
+        size=4,
+        payload={"connectivity_degree": 2, "probability_for": 1.0},
+        valid_from=(2020,),
+    )
+    pm_span = add_office_span(cab, "PM", is_head=True, valid_from=(2020,))
+    m_span = add_office_span(cab, "Fin", is_head=False, valid_from=(2020,))
+
+    gov = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    by_id = {m.id: m for m in gov.ministers}
+    assert set(by_id) == {pm_span.person.id, m_span.person.id, -1, -2}
+    assert by_id[pm_span.person.id].is_pm is True
+    assert all(m.belief.o_i == 1.0 for m in gov.ministers)
 
 
-@pytest.fixture
-def aggrandisement_unit(simulation, step_no, make_aggrandisement_unit):
-    return make_aggrandisement_unit(simulation, step_no)
+def test_raises_when_office_spans_exceed_size(
+    sut, world_simulation, default_country, make_institution, add_office_span, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
+    ).delete()
+    cab = make_institution(
+        InstitutionBranch.EXECUTIVE, "tiny", size=2, valid_from=(2020,)
+    )
+    add_office_span(cab, "A", valid_from=(2020,))
+    add_office_span(cab, "B", valid_from=(2020,))
+    add_office_span(cab, "C", valid_from=(2020,))
+
+    with pytest.raises(AmbiguousResolutionError):
+        sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
 
-@pytest.fixture
-def targeted_and_fallback(cabinet):
-    ministers = list(cabinet.ministers.all().order_by("id"))
-    assert len(ministers) >= 2
-    return ministers[0], ministers[1]
-
-
-@pytest.fixture
-def minister_step_belief(aggrandisement_unit, configured_global_beliefs):
-    targeted, _ = configured_global_beliefs
-    return MinisterBelief.objects.create(
-        unit=aggrandisement_unit,
-        agent=targeted,
-        personal_opinion=1.0,
-        appointing_group_opinion=1.0,
-        supporting_group_opinion=1.0,
+def test_uses_majority_party_labels_and_falls_back_when_none(
+    sut, world_simulation, default_country, make_institution, add_party_position, dt
+):
+    Institution.objects.filter(kind__country=default_country).delete()
+    PartyPosition.objects.filter(party__country=default_country).delete()
+    chamber = make_institution(
+        InstitutionBranch.LEGISLATIVE, "parl", size=10, valid_from=(2020,)
+    )
+    make_institution(InstitutionBranch.EXECUTIVE, "cab", size=3, valid_from=(2020,))
+    add_party_position(
+        "CoalitionA",
+        PartyPositionType.MAJORITY,
+        chamber=chamber,
+        valid_from=(2020,),
+        valid_to=(2023,),
+    )
+    add_party_position(
+        "OppB",
+        PartyPositionType.OPPOSITION,
+        chamber=chamber,
+        valid_from=(2020,),
+        valid_to=(2023,),
     )
 
+    gov_2022 = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+    assert {m.P_i for m in gov_2022.ministers} == {"CoalitionA"}
 
-@pytest.mark.django_db
-def test_convert_uses_step_specific_minister_beliefs_with_global_fallback(
-    sut, simulation, step_no, configured_global_beliefs, minister_step_belief
+
+def test_falls_back_to_majority_label_when_only_opposition_exists(
+    sut, world_simulation, default_country, make_institution, add_party_position, dt
 ):
-    targeted, fallback = configured_global_beliefs
-    government = sut.convert(simulation.id, step_no=step_no)
-    converted = {m.id: m for m in government.ministers}
-
-    assert converted[targeted.id].belief.o_i == 1.0
-    assert converted[targeted.id].belief.o_sup1 == 1.0
-    assert converted[targeted.id].belief.o_sup2 == 1.0
-
-    assert converted[fallback.id].belief.o_i == fallback.personal_opinion
-    assert converted[fallback.id].belief.o_sup1 == fallback.appointing_group_opinion
-    assert converted[fallback.id].belief.o_sup2 == fallback.supporting_group_opinion
-
-
-@pytest.mark.django_db
-def test_ministers_are_independent_without_chamber(sut, simulation):
-    government = sut.convert(simulation.id)
-
-    assert {m.P_i for m in government.ministers} == {PartyPositionType.INDEPENDENT}
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("simulation_id", [2], indirect=True)
-def test_ministers_take_party_position_in_simulated_chamber(sut, simulation):
-    # world.json: party 1 is in the majority and party 2 in the opposition
-    SimulationInstitution.objects.create(simulation=simulation, institution_id=2)
-
-    government = sut.convert(simulation.id)
-
-    party_ids = dict(
-        simulation.institutions.get(
-            institution__kind__branch=InstitutionBranch.EXECUTIVE
-        ).ministers.values_list("id", "party_id")
+    Institution.objects.filter(kind__country=default_country).delete()
+    PartyPosition.objects.filter(party__country=default_country).delete()
+    chamber = make_institution(
+        InstitutionBranch.LEGISLATIVE, "parl", size=10, valid_from=(2020,)
     )
-    expected = {1: "majority", 2: "opposition"}
-    assert {m.id: m.P_i for m in government.ministers} == {
-        minister_id: expected[party_id] for minister_id, party_id in party_ids.items()
-    }
+    make_institution(InstitutionBranch.EXECUTIVE, "cab", size=3, valid_from=(2020,))
+    add_party_position(
+        "OnlyOpp", PartyPositionType.OPPOSITION, chamber=chamber, valid_from=(2020,)
+    )
+
+    gov = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    assert {m.P_i for m in gov.ministers} == {"majority"}
+
+
+def test_resolves_different_cabinets_as_valid_at_advances(
+    sut, world_simulation, default_country, make_institution, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
+    ).delete()
+    make_institution(
+        InstitutionBranch.EXECUTIVE,
+        "first-cab",
+        size=3,
+        valid_from=(2020,),
+        valid_to=(2023,),
+    )
+    make_institution(
+        InstitutionBranch.EXECUTIVE,
+        "second-cab",
+        size=5,
+        valid_from=(2023,),
+        valid_to=(2026,),
+    )
+
+    gov_early = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+    gov_late = sut.convert(world_simulation.id, step_no=2, valid_at=dt(2024))
+
+    assert len(gov_early.ministers) == 3
+    assert len(gov_late.ministers) == 5
+
+
+def test_defaults_valid_at_to_simulation_valid_at(
+    sut, world_simulation, default_country, make_institution, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
+    ).delete()
+    make_institution(
+        InstitutionBranch.EXECUTIVE,
+        "early",
+        size=4,
+        valid_from=(2020,),
+        valid_to=(2023,),
+    )
+    make_institution(InstitutionBranch.EXECUTIVE, "late", size=6, valid_from=(2023,))
+    world_simulation.valid_at = dt(2021)
+    world_simulation.save(update_fields=["valid_at"])
+
+    gov = sut.convert(world_simulation.id, step_no=1)
+
+    assert len(gov.ministers) == 4
+
+
+def test_falls_back_when_no_legislative_kind_exists(
+    sut, world_simulation, default_country, dt
+):
+    InstitutionKind.objects.filter(
+        country=default_country, branch=InstitutionBranch.LEGISLATIVE
+    ).delete()
+
+    gov = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    assert {m.P_i for m in gov.ministers} == {"majority"}
+
+
+def test_is_deterministic_across_repeated_conversions(sut, world_simulation, dt):
+    gov_first = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+    gov_second = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    assert [(m.id, m.belief.o_i, m.W) for m in gov_first.ministers] == [
+        (m.id, m.belief.o_i, m.W) for m in gov_second.ministers
+    ]
+    assert gov_first.network == gov_second.network

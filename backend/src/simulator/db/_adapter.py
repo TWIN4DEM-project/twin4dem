@@ -1,19 +1,20 @@
 import random
 from collections import Counter
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any, TypeVar
 
 from django.db import models
 
 from common.models import (
+    CabinetPayload,
+    Institution,
     Simulation,
     SimulationInstitution,
     PartyPositionType,
     party_position_at,
-    Minister as MinisterModel,
     MemberOfParliament,
     Judge as JudgeModel,
-    MinisterBelief,
     MPBelief,
     JudgeBelief,
     SimulationSubmodelLogEntry,
@@ -25,6 +26,12 @@ from simulator.adapters import (
     AgentAdapter,
     ParliamentAdapter,
     CouncilAdapter,
+)
+from simulator.db._generators import AgentGenerator
+from simulator.db._resolvers import (
+    InstitutionResolver,
+    OfficeSpanResolver,
+    PartySeatResolver,
 )
 from simulator.executive import Government, Minister
 from simulator.judiciary import Council, Judge
@@ -134,95 +141,65 @@ class PrevVotesFinder:
         return {}
 
 
-class MinisterDbAdapter(AgentAdapter[MinisterModel, Minister]):
-    def __init__(
+class GovernmentDbAdapter(GovernmentAdapter[int], PrevVotesFinder):
+    def convert(
         self,
-        beliefs_for_step: dict[int, MinisterBelief] | None = None,
-        party_positions: dict[int, str] | None = None,
-    ):
-        self._beliefs_for_step = beliefs_for_step or {}
-        self._party_positions = party_positions or {}
-
-    def convert(self, value: MinisterModel) -> Minister:
-        step_belief = self._beliefs_for_step.get(value.id)
-
-        return Minister(
-            id=value.id,
-            T_i="Minister",
-            is_pm=value.is_prime_minister,
-            P_i=self._party_positions.get(
-                value.party_id, PartyPositionType.INDEPENDENT
-            ),
-            S_i=value.influence,
-            W=Weights(value.weights),
-            belief=AgentBelief(
-                o_i=(
-                    step_belief.personal_opinion
-                    if step_belief is not None
-                    else value.personal_opinion
-                ),
-                # support group 1 = ones who have the power to affect the status of the minister (appoint, revoke, etc)
-                o_sup1=(
-                    step_belief.appointing_group_opinion
-                    if step_belief is not None
-                    else value.appointing_group_opinion
-                ),
-                # support group 2 = people who are directly benefitting from ministers getting more power
-                # setting this to 1.0 until better ideas about how to compute this value emerge
-                o_sup2=(
-                    step_belief.supporting_group_opinion
-                    if step_belief is not None
-                    else value.supporting_group_opinion
-                ),
-            ),
+        simulation_id: int,
+        *,
+        step_no: int | None = None,
+        valid_at: datetime | None = None,
+        **kwargs: Any,
+    ) -> Government:
+        simulation = Simulation.objects.select_related(
+            "user_settings", "timeline", "country"
+        ).get(pk=simulation_id)
+        at = simulation.valid_at if valid_at is None else valid_at
+        step = 0 if step_no is None else step_no
+        ministers, network = self._build_cabinet(simulation, at, step)
+        return Government(
+            pact=simulation.user_settings.legislative_path_probability,
+            alpha=simulation.social_influence_susceptibility,
+            gamma=simulation.office_retention_sensitivity,
+            epsilon=simulation.user_settings.abstention_threshold,
+            ministers=ministers,
+            network=network,
+            previous_votes=self._get_prev_votes(simulation, SubmodelType.EXECUTIVE),
         )
-
-
-class GovernmentDbAdapter(
-    GovernmentAdapter[int],
-    PartyPositionFinder,
-    PrevVotesFinder,
-    StepBeliefsFinder,
-):
 
     @staticmethod
-    def _build_network(ministers: list[MinisterModel]) -> dict[int, list[int]]:
-        return {
-            minister.id: [n.id for n in minister.neighbours_in.all()]
-            for minister in ministers
-        }
+    def _resolve_chamber(
+        resolver: InstitutionResolver, at: datetime
+    ) -> Institution | None:
+        try:
+            return resolver.resolve(InstitutionBranch.LEGISLATIVE, at).institution
+        except ValueError:
+            return None
 
-    def convert(self, simulation_id: int, **kwargs: Any) -> Government:
-        value = Simulation.objects.select_related("user_settings", "timeline").get(
-            pk=simulation_id
+    @staticmethod
+    def _build_cabinet(
+        simulation: Simulation, at: datetime, step: int
+    ) -> tuple[list[Minister], dict[int, list[int]]]:
+        inst_resolver = InstitutionResolver(simulation)
+        resolved = inst_resolver.resolve(InstitutionBranch.EXECUTIVE, at)
+        assert isinstance(resolved.payload, CabinetPayload)
+        spans = []
+        if resolved.institution is not None:
+            span_resolver = OfficeSpanResolver(simulation)
+            spans = span_resolver.resolve(resolved.institution, at)
+        seats = PartySeatResolver(simulation).resolve(
+            resolved.size,
+            GovernmentDbAdapter._resolve_chamber(inst_resolver, at),
+            at,
+            branch=InstitutionBranch.EXECUTIVE,
         )
-        step_no = kwargs.get("step_no")
-        beliefs_for_step = self._get_beliefs_for_step(
-            MinisterBelief, simulation_id, step_no
+        generator = AgentGenerator(simulation)
+        ministers = generator.generate_ministers(
+            resolved.size, spans, seats, resolved.payload, step_no=step
         )
-        cabinet = self._get_institution(value, InstitutionBranch.EXECUTIVE)
-        minister_models = list(
-            cabinet.ministers.all().prefetch_related("neighbours_in")
+        network = generator.build_minister_network(
+            ministers, resolved.payload.connectivity_degree, step_no=step
         )
-        minister_adapter = MinisterDbAdapter(
-            beliefs_for_step=beliefs_for_step,
-            party_positions=self._get_party_positions(
-                value, (minister.party_id for minister in minister_models)
-            ),
-        )
-        ministers = list(map(minister_adapter.convert, minister_models))
-        previous_votes = self._get_prev_votes(value, SubmodelType.EXECUTIVE)
-
-        return Government(
-            # the cabinet's legislative path probability is a global parameter now
-            pact=value.user_settings.legislative_path_probability,
-            alpha=value.social_influence_susceptibility,
-            gamma=value.office_retention_sensitivity,
-            epsilon=value.user_settings.abstention_threshold,
-            ministers=ministers,
-            network=self._build_network(minister_models),
-            previous_votes=previous_votes,
-        )
+        return ministers, network
 
 
 class MPDbAdapter(AgentAdapter[MemberOfParliament, MP]):
