@@ -8,9 +8,6 @@ from common.models import (
     InstitutionKind,
     PartyPosition,
     PartyPositionType,
-    PathSubmodelInfo,
-    SimulationLogEntry,
-    SimulationSubmodelLogEntry,
     SubmodelType,
 )
 from simulator.db import GovernmentDbAdapter
@@ -30,25 +27,11 @@ def executive_submodel_mock():
         yield mock
 
 
-@pytest.fixture
-def previous_votes(world_simulation):
-    votes = {"-1": 1, "-2": 0, "101": 1}
-    log_entry = SimulationLogEntry.objects.create(
-        simulation=world_simulation,
-        approved=True,
-        step_no=1,
-        last_decision_type=SubmodelType.EXECUTIVE,
-        aggrandisement_path="decree",
-    )
-    SimulationSubmodelLogEntry.objects.create(
-        log_entry=log_entry,
-        submodel_type=SubmodelType.EXECUTIVE,
-        approved=True,
-        additional_info=PathSubmodelInfo(path="decree", votes=votes),
-    )
-    return votes
-
-
+@pytest.mark.parametrize(
+    "submodel_type,aggrandisement_path,votes",
+    [(SubmodelType.EXECUTIVE, "decree", {"-1": 1, "-2": 0, "101": 1})],
+    indirect=True,
+)
 def test_init_submodel_with_expected_params_and_prev_votes(
     sut, world_simulation, previous_votes, executive_submodel_mock, dt
 ):

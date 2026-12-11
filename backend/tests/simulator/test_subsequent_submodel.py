@@ -1,7 +1,9 @@
-from unittest.mock import MagicMock, patch, call
+from datetime import UTC, datetime
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
+from common.dto import ExecutiveSubmodelResult, SimulationStepResult, SubmodelType
 from simulator.adapters import Adapter, AdapterFactory
 from simulator.tasks import subsequent_submodel
 
@@ -29,43 +31,76 @@ def adapter_factory_mock(adapter_mock):
         yield mock
 
 
+@pytest.fixture
+def step_valid_at(request):
+    return getattr(request, "param", None)
+
+
+@pytest.fixture
+def executive_step_output(simulation, approved, aggrandisement_path, step_valid_at):
+    return SimulationStepResult(
+        step_no=2,
+        simulation_id=simulation.id,
+        valid_at=step_valid_at,
+        results=[
+            ExecutiveSubmodelResult(
+                approved=approved,
+                votes={"-1": 1},
+                type=SubmodelType.Cabinet,
+                path=aggrandisement_path,
+            )
+        ],
+    ).model_dump(mode="json", by_alias=True)
+
+
 @pytest.mark.parametrize(
     "approved,aggrandisement_path", [(True, "decree")], indirect=True
 )
+@pytest.mark.parametrize(
+    "step_valid_at",
+    [None, datetime(2024, 5, 1, 12, 0, tzinfo=UTC)],
+    indirect=True,
+)
 def test_decree_path_runs_council_submodel(
-    executive_submodel_output, adapter_factory_mock, adapter_mock
+    executive_step_output, step_valid_at, adapter_factory_mock, adapter_mock
 ):
-    subsequent_submodel.delay(executive_submodel_output).get()
-    simulation_id = executive_submodel_output["simulationId"]
-    step_no = executive_submodel_output["stepNo"]
+    subsequent_submodel.delay(executive_step_output).get()
+    simulation_id = executive_step_output["simulationId"]
+    step_no = executive_step_output["stepNo"]
 
     assert adapter_factory_mock.new_council_adapter.call_count == 1
     assert adapter_factory_mock.new_parliament_adapter.call_count == 0
-    assert adapter_mock.convert.call_args_list == [call(simulation_id, step_no=step_no)]
+    assert adapter_mock.convert.call_args_list == [
+        call(simulation_id, step_no=step_no, valid_at=step_valid_at)
+    ]
 
 
 @pytest.mark.parametrize(
     "approved,aggrandisement_path", [(True, "legislative act")], indirect=True
 )
+@pytest.mark.parametrize(
+    "step_valid_at",
+    [None, datetime(2024, 5, 1, 12, 0, tzinfo=UTC)],
+    indirect=True,
+)
 def test_legislative_path_runs_parliament_submodel(
-    executive_submodel_output, adapter_factory_mock, adapter_mock
+    executive_step_output, step_valid_at, adapter_factory_mock, adapter_mock
 ):
-    simulation_id = executive_submodel_output["simulationId"]
-    step_no = executive_submodel_output["stepNo"]
-    subsequent_submodel.delay(executive_submodel_output).get()
+    simulation_id = executive_step_output["simulationId"]
+    step_no = executive_step_output["stepNo"]
+    subsequent_submodel.delay(executive_step_output).get()
 
     assert adapter_factory_mock.new_council_adapter.call_count == 0
     assert adapter_factory_mock.new_parliament_adapter.call_count == 1
-    assert adapter_mock.convert.call_args_list == [call(simulation_id, step_no=step_no)]
+    assert adapter_mock.convert.call_args_list == [
+        call(simulation_id, step_no=step_no, valid_at=step_valid_at)
+    ]
 
 
 @pytest.mark.parametrize("vbar_approved", [True, False], indirect=True)
 @pytest.mark.parametrize(
     "approved,aggrandisement_path",
-    [
-        (True, "decree"),
-        (True, "legislative act"),
-    ],
+    [(True, "decree"), (True, "legislative act")],
     indirect=True,
 )
 def test_task_returns_expected_output(executive_submodel_output, vbar_result):
