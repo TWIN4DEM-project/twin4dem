@@ -4,6 +4,10 @@ from django.utils import timezone
 from common.models import (
     AggrandisementBatch,
     AggrandisementUnit,
+    Institution,
+    InstitutionBranch,
+    InstitutionKind,
+    InstitutionTimeFrame,
     Simulation,
 )
 
@@ -60,3 +64,40 @@ def configured_global_beliefs(targeted_and_fallback):
         ]
     )
     return targeted, fallback
+
+
+@pytest.fixture
+def make_institution(default_country, dt):
+    def _(
+        branch: InstitutionBranch,
+        label: str,
+        size: int = 6,
+        payload: dict | None = None,
+        valid_from=None,
+        valid_to=None,
+        timelines=(),
+        framed: bool = True,
+        kind: InstitutionKind | None = None,
+    ) -> Institution:
+        target_kind = (
+            kind
+            or InstitutionKind.objects.filter(country=default_country, branch=branch)
+            .order_by("id")
+            .first()
+        )
+        inst = Institution.objects.create(
+            kind=target_kind,
+            label=label,
+            size=size,
+            payload=payload if payload is not None else {},
+        )
+        if framed:
+            frame = InstitutionTimeFrame.objects.create_for(
+                inst,
+                valid_from=dt(*valid_from) if valid_from else None,
+                valid_to=dt(*valid_to) if valid_to else None,
+            )
+            frame.timelines.set(timelines)
+        return inst
+
+    return _
