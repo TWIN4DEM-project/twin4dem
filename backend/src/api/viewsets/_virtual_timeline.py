@@ -4,7 +4,11 @@ from api.serializers import VirtualTimelineSerializer
 from common.models import VirtualTimeline
 
 
-class VirtualTimelineViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+class VirtualTimelineViewSet(
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    viewsets.GenericViewSet,
+):
     serializer_class = VirtualTimelineSerializer
     permission_classes = [
         permissions.IsAuthenticated,
