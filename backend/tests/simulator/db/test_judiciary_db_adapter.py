@@ -1,240 +1,188 @@
-import itertools
-import random
-
 import pytest
 
-import simulator.db._adapter as adapter_module
 from common.models import (
-    Judge,
-    JudgeLink,
-    Party,
+    Institution,
+    InstitutionBranch,
+    InstitutionKind,
+    PartyPosition,
     PartyPositionType,
-    Simulation,
-    SimulationInstitution,
-    JudgeBelief,
+    SubmodelType,
 )
 from simulator.db._adapter import CouncilDbAdapter
+from simulator.db._resolvers import AmbiguousResolutionError
 
 pytestmark = pytest.mark.django_db
-# world.json: country 1 with its chamber (institution 2), its court (institution 3)
-# and parties 1 (majority) and 2 (opposition)
-COUNTRY_ID = 1
-CHAMBER_ID = 2
-COURT_ID = 3
 
 
 @pytest.fixture
-def court_size(request):
-    return getattr(request, "param", 5)
-
-
-@pytest.fixture
-def weights(request):
-    if hasattr(request, "param") and isinstance(
-        getattr(request, "param"), (list, tuple)
-    ):
-        return request.param
-    x = [random.expovariate(1.0) for _ in range(6)]
-    s = sum(x)
-    return [x_i / s for x_i in x]
-
-
-def _create_judge(idx, court, parties, weights, is_president=False):
-    return Judge.objects.create(
-        label=f"{court.institution.label}-{idx}",
-        court=court,
-        party=random.choice(parties),
-        weights=weights,
-        is_president=is_president,
-        influence=random.random() if not is_president else 1.0,
-    )
-
-
-@pytest.fixture
-def chamber(world_simulation) -> SimulationInstitution:
-    # the chamber determines the judges' party positions
-    return SimulationInstitution.objects.create(
-        simulation=world_simulation, institution_id=CHAMBER_ID
-    )
-
-
-@pytest.fixture
-def court(world_simulation, chamber, weights, court_size):
-    result = SimulationInstitution.objects.create(
-        simulation=world_simulation, institution_id=COURT_ID
-    )
-    parties = list(Party.objects.filter(country_id=COUNTRY_ID))
-    judges = [
-        _create_judge(idx, result, parties, weights, idx == 0)
-        for idx in range(court_size)
-    ]
-    for judge_from, judge_to in itertools.permutations(judges, 2):
-        JudgeLink.objects.create(from_judge=judge_from, to_judge=judge_to)
-
-    return result
-
-
-@pytest.fixture
-def populated_world_simulation(world_simulation, court) -> Simulation:
-    return world_simulation
-
-
-@pytest.fixture
-def sut(populated_world_simulation, court) -> CouncilDbAdapter:
+def sut():
     return CouncilDbAdapter()
 
 
+@pytest.mark.parametrize(
+    "submodel_type,aggrandisement_path,votes",
+    [(SubmodelType.JUDICIARY, "decree", {"-1": 1, "50": 0})],
+    indirect=True,
+)
 def test_convert_sets_expected_basic_council_properties(
-    sut, populated_world_simulation, test_settings
+    sut, world_simulation, test_settings, previous_votes, dt
 ):
-    council = sut.convert(populated_world_simulation.id)
+    council = sut.convert(world_simulation.id, step_no=2, valid_at=dt(2022))
 
-    assert council.alpha == populated_world_simulation.social_influence_susceptibility
-    assert council.gamma == populated_world_simulation.office_retention_sensitivity
+    assert council.alpha == world_simulation.social_influence_susceptibility
+    assert council.gamma == world_simulation.office_retention_sensitivity
     assert council.epsilon == test_settings.abstention_threshold
+    assert council.prev_votes == previous_votes
+    assert len(council.judges) == 5
 
 
-@pytest.mark.parametrize("court_size", [1, 2, 5], indirect=("court_size",))
-def test_convert_returns_judges_with_expected_basic_attributes(
-    sut, populated_world_simulation, court_size
+def test_convert_returns_judges_with_expected_attributes_and_complete_network(
+    sut, world_simulation, dt
 ):
-    council = sut.convert(populated_world_simulation.id)
+    council = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
-    assert len(council.judges) == court_size
-    presidents = 0
-    for j in council.judges:
-        presidents += int(j.is_president)
-        assert j.T_i == "Judge"
-        assert j.P_i in {"majority", "opposition"}
-        assert (not j.is_president and 0 <= j.S_i <= 1.0) ^ (
-            j.is_president and j.S_i == 1.0
-        )
-        assert j.belief.o_sup1 == 0
-        assert j.belief.o_sup2 == 0
-    assert presidents == 1
+    assert sum(j.is_president for j in council.judges) == 1
+    for judge in council.judges:
+        assert judge.T_i == "Judge"
+        assert judge.P_i in {"majority", "opposition"}
+        assert judge.belief.o_sup1 == 0.0
+        assert judge.belief.o_sup2 == 0.0
+        assert judge.id not in council.network[judge.id]
+        assert len(set(council.network[judge.id])) == len(council.judges) - 1
 
 
-@pytest.mark.parametrize("weights", [[0.1, 0.2, 0.3, 0.2, 0.1, 0.1]], indirect=True)
-def test_convert_returns_judges_with_expected_weights(
-    sut, populated_world_simulation, weights
+def test_falls_back_to_institution_kind_and_settings_when_no_court(
+    sut, world_simulation, default_country, test_settings, dt
 ):
-    council = sut.convert(populated_world_simulation.id)
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.JUDICIARY
+    ).delete()
+    test_settings.court_probability_for = 1.0
+    test_settings.save(update_fields=["court_probability_for"])
 
-    assert all(j.W == weights for j in council.judges)
+    council = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    assert [j.id for j in council.judges] == [-1, -2, -3, -4, -5]
+    assert all(j.belief.o_i == 1.0 for j in council.judges)
 
 
-def test_convert_uses_persisted_personal_opinion(
-    sut, populated_world_simulation, court
+def test_resolves_partial_office_spans_and_synthetic_judges(
+    sut, world_simulation, default_country, make_institution, add_office_span, dt
 ):
-    judges = list(court.judges.all())
-    for idx, judge in enumerate(judges):
-        judge.personal_opinion = idx % 2
-        judge.save(update_fields=["personal_opinion"])
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.JUDICIARY
+    ).delete()
+    court = make_institution(
+        InstitutionBranch.JUDICIARY,
+        "dyn-court",
+        size=4,
+        payload={"probability_for": 1.0},
+        valid_from=(2020,),
+    )
+    pres = add_office_span(court, "President", is_head=True, valid_from=(2020,))
+    side = add_office_span(court, "Associate", is_head=False, valid_from=(2020,))
 
-    council = sut.convert(populated_world_simulation.id)
-    opinions = {j.id: j.belief.o_i for j in council.judges}
+    council = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
-    expected = {j.id: j.personal_opinion for j in judges}
-    assert opinions == expected
-
-
-@pytest.mark.parametrize("court_size", [1, 2, 5], indirect=True)
-def test_convert_creates_expected_network(sut, populated_world_simulation, court_size):
-    council = sut.convert(populated_world_simulation.id)
-
-    assert len(council.network) == court_size
-    for judge_id, linked_judge_ids in council.network.items():
-        assert isinstance(judge_id, int)
-        assert all(isinstance(x, int) for x in linked_judge_ids)
-        assert len(linked_judge_ids) == court_size - 1
-        assert len(linked_judge_ids) == len(set(linked_judge_ids))
+    by_id = {j.id: j for j in council.judges}
+    assert set(by_id) == {pres.person.id, side.person.id, -1, -2}
+    assert by_id[pres.person.id].is_president is True
+    assert by_id[pres.person.id].S_i == 1.0
+    assert all(j.belief.o_i == 1.0 for j in council.judges)
 
 
-def test_judge_personal_opinion_stable_across_conversions(
-    sut, populated_world_simulation, monkeypatch
+def test_raises_when_court_spans_exceed_size(
+    sut, world_simulation, default_country, make_institution, add_office_span, dt
 ):
-    phase = {"value": 0.9}
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.JUDICIARY
+    ).delete()
+    court = make_institution(
+        InstitutionBranch.JUDICIARY, "small", size=1, valid_from=(2020,)
+    )
+    add_office_span(court, "J1", valid_from=(2020,))
+    add_office_span(court, "J2", valid_from=(2020,))
 
-    def fake_random_gauss(center, spread=1.0, lo=0.0, hi=1.0):
-        return phase["value"]
-
-    monkeypatch.setattr(adapter_module, "_random_gauss", fake_random_gauss)
-
-    council_first = sut.convert(populated_world_simulation.id)
-    opinions_first = {j.id: j.belief.o_i for j in council_first.judges}
-
-    phase["value"] = 0.1
-    council_second = sut.convert(populated_world_simulation.id)
-    opinions_second = {j.id: j.belief.o_i for j in council_second.judges}
-
-    assert opinions_first == opinions_second
+    with pytest.raises(AmbiguousResolutionError):
+        sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
 
-@pytest.fixture
-def step_no():
-    return 4
-
-
-@pytest.fixture
-def aggrandisement_unit(populated_world_simulation, step_no, make_aggrandisement_unit):
-    return make_aggrandisement_unit(populated_world_simulation, step_no)
-
-
-@pytest.fixture
-def targeted_and_fallback(court):
-    judges = list(court.judges.all().order_by("id"))
-    assert len(judges) >= 2
-    return judges[0], judges[1]
-
-
-@pytest.fixture
-def judge_step_belief(aggrandisement_unit, configured_global_beliefs):
-    targeted, _ = configured_global_beliefs
-    return JudgeBelief.objects.create(
-        unit=aggrandisement_unit,
-        agent=targeted,
-        personal_opinion=1.0,
-        appointing_group_opinion=1.0,
-        supporting_group_opinion=1.0,
+def test_distributes_party_labels_and_falls_back_without_chamber(
+    sut, world_simulation, default_country, make_institution, add_party_position, dt
+):
+    Institution.objects.filter(kind__country=default_country).delete()
+    PartyPosition.objects.filter(party__country=default_country).delete()
+    chamber = make_institution(
+        InstitutionBranch.LEGISLATIVE, "parl", size=10, valid_from=(2020,)
+    )
+    make_institution(InstitutionBranch.JUDICIARY, "court", size=4, valid_from=(2020,))
+    add_party_position(
+        "MajParty", PartyPositionType.MAJORITY, chamber=chamber, valid_from=(2020,)
+    )
+    add_party_position(
+        "IndParty", PartyPositionType.INDEPENDENT, chamber=chamber, valid_from=(2020,)
     )
 
+    council = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
-@pytest.mark.django_db
-def test_convert_uses_step_specific_judge_beliefs_with_global_fallback(
-    sut,
-    populated_world_simulation,
-    step_no,
-    configured_global_beliefs,
-    judge_step_belief,
+    assert [j.P_i for j in council.judges] == [
+        "MajParty",
+        "MajParty",
+        "IndParty",
+        "IndParty",
+    ]
+
+
+def test_falls_back_when_no_legislative_kind_exists(
+    sut, world_simulation, default_country, dt
 ):
-    targeted, fallback = configured_global_beliefs
-    council = sut.convert(populated_world_simulation.id, step_no=step_no)
-    converted = {j.id: j for j in council.judges}
+    InstitutionKind.objects.filter(
+        country=default_country, branch=InstitutionBranch.LEGISLATIVE
+    ).delete()
 
-    assert converted[targeted.id].belief.o_i == 1.0
-    assert converted[targeted.id].belief.o_sup1 == 1.0
-    assert converted[targeted.id].belief.o_sup2 == 1.0
+    council = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
-    assert converted[fallback.id].belief.o_i == fallback.personal_opinion
-    assert converted[fallback.id].belief.o_sup1 == fallback.appointing_group_opinion
-    assert converted[fallback.id].belief.o_sup2 == fallback.supporting_group_opinion
+    assert {j.P_i for j in council.judges} == {"majority", "opposition"}
 
 
-def test_judges_are_independent_without_chamber(sut, populated_world_simulation):
-    populated_world_simulation.institutions.filter(institution_id=CHAMBER_ID).delete()
-
-    council = sut.convert(populated_world_simulation.id)
-
-    assert {j.P_i for j in council.judges} == {PartyPositionType.INDEPENDENT}
-
-
-def test_convert_without_court_raises(sut, populated_world_simulation, court):
-    court.delete()
-
-    with pytest.raises(ValueError) as err_proxy:
-        sut.convert(populated_world_simulation.id)
-
-    assert (
-        str(err_proxy.value)
-        == f"there is no judiciary in simulation {populated_world_simulation.id}"
+def test_defaults_valid_at_to_simulation_valid_at(
+    sut, world_simulation, default_country, make_institution, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.JUDICIARY
+    ).delete()
+    make_institution(
+        InstitutionBranch.JUDICIARY,
+        "early",
+        size=3,
+        valid_from=(2020,),
+        valid_to=(2023,),
     )
+    make_institution(InstitutionBranch.JUDICIARY, "late", size=7, valid_from=(2023,))
+    world_simulation.valid_at = dt(2021)
+    world_simulation.save(update_fields=["valid_at"])
+
+    council = sut.convert(world_simulation.id, step_no=1)
+
+    assert len(council.judges) == 3
+
+
+def test_convert_without_judiciary_kind_raises(
+    sut, world_simulation, default_country, dt
+):
+    InstitutionKind.objects.filter(
+        country=default_country, branch=InstitutionBranch.JUDICIARY
+    ).delete()
+
+    with pytest.raises(ValueError, match="judiciary"):
+        sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+
+def test_is_deterministic_across_repeated_conversions(sut, world_simulation, dt):
+    first = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+    second = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    assert [(j.id, j.belief.o_i, j.W) for j in first.judges] == [
+        (j.id, j.belief.o_i, j.W) for j in second.judges
+    ]
+    assert first.network == second.network

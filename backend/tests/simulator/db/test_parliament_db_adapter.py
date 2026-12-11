@@ -1,55 +1,15 @@
 import pytest
 
 from common.models import (
-    Simulation,
-    SimulationInstitution,
-    MemberOfParliament,
-    Party,
-    MPBelief,
+    Institution,
+    InstitutionBranch,
+    PartyPosition,
+    PartyPositionType,
+    SubmodelType,
 )
-import simulator.db._adapter as adapter_module
 from simulator.db._adapter import ParliamentDbAdapter
 
-
-# world.json: country 1 with its chamber (institution 2) and parties 1 and 2
-COUNTRY_ID = 1
-CHAMBER_ID = 2
-SEATS = {"majority": 51, "opposition": 49}
-
-
-@pytest.fixture
-def parliament(world_simulation) -> SimulationInstitution:
-    return SimulationInstitution.objects.create(
-        simulation=world_simulation, institution_id=CHAMBER_ID
-    )
-
-
-def _create_mp(parliament, label, weights, party):
-    return MemberOfParliament.objects.create(
-        label=f"{parliament.institution.label}-{label}",
-        weights=weights,
-        chamber=parliament,
-        party=party,
-    )
-
-
-@pytest.fixture
-def weights(request):
-    return getattr(request, "param", [0.1667, 0.1667, 0.1667, 0.1667, 0.1667, 0.1667])
-
-
-@pytest.fixture
-def members_of_parliament(parliament, weights):
-    return [
-        _create_mp(parliament, f"{party.label}-{member_idx+1}", weights, party)
-        for party in Party.objects.filter(country_id=COUNTRY_ID).order_by("id")
-        for member_idx in range(SEATS[party.label])
-    ]
-
-
-@pytest.fixture
-def populated_world_simulation(world_simulation, members_of_parliament) -> Simulation:
-    return world_simulation
+pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
@@ -57,144 +17,151 @@ def sut():
     return ParliamentDbAdapter()
 
 
+@pytest.mark.parametrize(
+    "submodel_type,aggrandisement_path,votes",
+    [(SubmodelType.LEGISLATIVE, "legislative act", {"-1": 1, "-2": 0})],
+    indirect=True,
+)
 def test_convert_parliament_has_expected_global_params(
-    sut, parliament, populated_world_simulation, test_settings
+    sut, world_simulation, test_settings, previous_votes, dt
 ):
-    result = sut.convert(populated_world_simulation.id)
+    result = sut.convert(world_simulation.id, step_no=2, valid_at=dt(2022))
 
-    assert result.alpha == populated_world_simulation.social_influence_susceptibility
-    assert result.gamma == populated_world_simulation.office_retention_sensitivity
+    assert result.alpha == world_simulation.social_influence_susceptibility
+    assert result.gamma == world_simulation.office_retention_sensitivity
     assert result.epsilon == test_settings.abstention_threshold
     assert result.n_party == 2
     assert result.n_sits == [51, 49]
-    assert len(result.mps) == parliament.members.count()
+    assert len(result.mps) == 100
+    assert result.prev_votes == previous_votes
 
 
-@pytest.mark.parametrize("weights", [[0.1, 0.2, 0.3, 0.3, 0.05, 0.05]], indirect=True)
-def test_convert_parliament_members_have_expected_weights(
-    sut, populated_world_simulation, weights
+def test_convert_parliament_members_have_synthetic_ids_and_zero_influence(
+    sut, world_simulation, dt
 ):
-    result = sut.convert(populated_world_simulation.id)
+    result = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
-    assert all(mp.W == weights for mp in result.mps)
+    assert [mp.id for mp in result.mps] == [-idx for idx in range(1, 101)]
+    assert all(mp.S_i == 0.0 for mp in result.mps)
+    assert all(mp.belief.o_sup2 == 0.0 for mp in result.mps)
 
 
-def test_convert_parliament_members_have_expected_party_labels(
-    sut, populated_world_simulation, test_settings
+def test_convert_parliament_marks_one_head_per_party(
+    sut, world_simulation, majority_party, opposition_party, dt
 ):
-    result = sut.convert(populated_world_simulation.id)
+    result = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
 
-    expected_party_labels = set(
-        Party.objects.filter(country_id=COUNTRY_ID).values_list("label", flat=True)
+    heads = [mp for mp in result.mps if mp.is_head]
+    assert {mp.P_i for mp in heads} == {majority_party.label, opposition_party.label}
+    assert len(heads) == 2
+
+
+def test_convert_parliament_sets_support_group_1_by_bloc(
+    sut, world_simulation, majority_party, opposition_party, dt
+):
+    result = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    maj_mps = [mp for mp in result.mps if mp.P_i == majority_party.label]
+    opp_mps = [mp for mp in result.mps if mp.P_i == opposition_party.label]
+    assert all(mp.belief.o_sup1 == 1.0 for mp in maj_mps)
+    assert all(mp.belief.o_sup1 == 0.0 for mp in opp_mps)
+
+
+def test_falls_back_to_institution_kind_and_bloc_labels(
+    sut, world_simulation, default_country, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.LEGISLATIVE
+    ).delete()
+    PartyPosition.objects.filter(party__country=default_country).delete()
+
+    result = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    assert len(result.mps) == 100
+    assert result.n_sits == [51, 49]
+    assert {mp.P_i for mp in result.mps} == {"majority", "opposition"}
+
+
+def test_resolves_changing_chamber_and_party_positions_over_valid_at(
+    sut, world_simulation, default_country, make_institution, add_party_position, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.LEGISLATIVE
+    ).delete()
+    PartyPosition.objects.filter(party__country=default_country).delete()
+    c1 = make_institution(
+        InstitutionBranch.LEGISLATIVE,
+        "parl-1",
+        size=10,
+        valid_from=(2020,),
+        valid_to=(2023,),
     )
-    assert all(mp.P_i in expected_party_labels for mp in result.mps)
-
-
-def test_convert_parliament_members_have_zero_influence(
-    sut, populated_world_simulation
-):
-    result = sut.convert(populated_world_simulation.id)
-
-    assert all(mp.S_i == 0 for mp in result.mps)
-
-
-def test_convert_parliament_members_use_persisted_personal_opinion(
-    sut, populated_world_simulation, parliament
-):
-    members = list(parliament.members.all())
-    for idx, mp in enumerate(members):
-        mp.personal_opinion = idx % 2
-        mp.save(update_fields=["personal_opinion"])
-
-    result = sut.convert(populated_world_simulation.id)
-    opinions = {mp.id: mp.belief.o_i for mp in result.mps}
-    expected = {mp.id: mp.personal_opinion for mp in members}
-
-    assert opinions == expected
-
-
-def test_convert_parliament_members_support_group_1(
-    sut, populated_world_simulation, parliament
-):
-    members = list(parliament.members.all())
-    for idx, mp in enumerate(members):
-        mp.appointing_group_opinion = idx % 2
-        mp.save(update_fields=["appointing_group_opinion"])
-
-    result = sut.convert(populated_world_simulation.id)
-    opinions = {mp.id: mp.belief.o_sup1 for mp in result.mps}
-    expected = {mp.id: mp.appointing_group_opinion for mp in members}
-
-    assert opinions == expected
-
-
-def test_convert_parliament_members_support_group_2(sut, populated_world_simulation):
-    parliament = sut.convert(populated_world_simulation.id)
-
-    assert not any(mp.belief.o_sup2 for mp in parliament.mps)
-
-
-def test_mp_personal_opinion_stable_across_conversions(
-    sut, populated_world_simulation, monkeypatch
-):
-    phase = {"value": 0.9}
-
-    def fake_random_gauss(center, spread=1.0, lo=0.0, hi=1.0):
-        return phase["value"]
-
-    monkeypatch.setattr(adapter_module, "_random_gauss", fake_random_gauss)
-
-    parliament_first = sut.convert(populated_world_simulation.id)
-    opinions_first = {mp.id: mp.belief.o_i for mp in parliament_first.mps}
-
-    phase["value"] = 0.1
-    parliament_second = sut.convert(populated_world_simulation.id)
-    opinions_second = {mp.id: mp.belief.o_i for mp in parliament_second.mps}
-
-    assert opinions_first == opinions_second
-
-
-@pytest.fixture
-def step_no():
-    return 5
-
-
-@pytest.fixture
-def aggrandisement_unit(populated_world_simulation, step_no, make_aggrandisement_unit):
-    return make_aggrandisement_unit(populated_world_simulation, step_no)
-
-
-@pytest.fixture
-def targeted_and_fallback(parliament):
-    members = list(parliament.members.all().order_by("id"))
-    assert len(members) >= 2
-    return members[0], members[1]
-
-
-@pytest.fixture
-def mp_step_belief(aggrandisement_unit, configured_global_beliefs):
-    targeted, _ = configured_global_beliefs
-    return MPBelief.objects.create(
-        unit=aggrandisement_unit,
-        agent=targeted,
-        personal_opinion=1.0,
-        appointing_group_opinion=1.0,
-        supporting_group_opinion=1.0,
+    c2 = make_institution(
+        InstitutionBranch.LEGISLATIVE, "parl-2", size=20, valid_from=(2023,)
+    )
+    add_party_position(
+        "PartyA", PartyPositionType.MAJORITY, chamber=c1, valid_from=(2020,)
+    )
+    add_party_position(
+        "PartyB", PartyPositionType.INDEPENDENT, chamber=c2, valid_from=(2023,)
     )
 
+    early = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+    late = sut.convert(world_simulation.id, step_no=2, valid_at=dt(2024))
 
-@pytest.mark.django_db
-def test_convert_uses_step_specific_mp_beliefs_with_global_fallback(
-    sut, populated_world_simulation, step_no, configured_global_beliefs, mp_step_belief
+    assert len(early.mps) == 10
+    assert {mp.P_i for mp in early.mps} == {"PartyA", "opposition"}
+    assert len(late.mps) == 20
+    assert {mp.P_i for mp in late.mps} == {"majority", "PartyB"}
+
+
+def test_defaults_valid_at_to_simulation_valid_at(
+    sut, world_simulation, default_country, make_institution, dt
 ):
-    targeted, fallback = configured_global_beliefs
-    converted_parliament = sut.convert(populated_world_simulation.id, step_no=step_no)
-    converted = {mp.id: mp for mp in converted_parliament.mps}
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.LEGISLATIVE
+    ).delete()
+    make_institution(
+        InstitutionBranch.LEGISLATIVE,
+        "early",
+        size=8,
+        valid_from=(2020,),
+        valid_to=(2023,),
+    )
+    make_institution(InstitutionBranch.LEGISLATIVE, "late", size=12, valid_from=(2023,))
+    world_simulation.valid_at = dt(2021)
+    world_simulation.save(update_fields=["valid_at"])
 
-    assert converted[targeted.id].belief.o_i == 1.0
-    assert converted[targeted.id].belief.o_sup1 == 1.0
-    assert converted[targeted.id].belief.o_sup2 == 1.0
+    result = sut.convert(world_simulation.id, step_no=1)
 
-    assert converted[fallback.id].belief.o_i == fallback.personal_opinion
-    assert converted[fallback.id].belief.o_sup1 == fallback.appointing_group_opinion
-    assert converted[fallback.id].belief.o_sup2 == fallback.supporting_group_opinion
+    assert len(result.mps) == 8
+
+
+def test_uses_chamber_payload_probabilities(
+    sut, world_simulation, default_country, make_institution, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.LEGISLATIVE
+    ).delete()
+    make_institution(
+        InstitutionBranch.LEGISLATIVE,
+        "custom",
+        size=10,
+        payload={"majority_probability_for": 1.0, "opposition_probability_for": 0.0},
+        valid_from=(2020,),
+    )
+    PartyPosition.objects.filter(party__country=default_country).delete()
+
+    result = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    assert all(mp.belief.o_i == 1.0 for mp in result.mps if mp.P_i == "majority")
+    assert all(mp.belief.o_i == 0.0 for mp in result.mps if mp.P_i == "opposition")
+
+
+def test_is_deterministic_across_repeated_conversions(sut, world_simulation, dt):
+    first = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+    second = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    assert [(mp.id, mp.belief.o_i, mp.W) for mp in first.mps] == [
+        (mp.id, mp.belief.o_i, mp.W) for mp in second.mps
+    ]

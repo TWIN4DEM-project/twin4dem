@@ -102,7 +102,11 @@ def subsequent_submodel(step_result: SimulationStepResult):
     else:
         adapter = factory.new_parliament_adapter()
 
-    submodel = adapter.convert(step_result.simulation_id, step_no=step_result.step_no)
+    submodel = adapter.convert(
+        step_result.simulation_id,
+        step_no=step_result.step_no,
+        valid_at=step_result.valid_at,
+    )
     result = submodel.step()
     step_result.results.append(result)
 
