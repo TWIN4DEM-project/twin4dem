@@ -22,7 +22,13 @@ def kind_url(kind: InstitutionKind) -> str:
 
 def government_body(**fields) -> dict:
     """The body of the government kind of Testland."""
-    return {"name": "government", "country": 1, "branch": "executive", **fields}
+    return {
+        "name": "government",
+        "country": 1,
+        "branch": "executive",
+        "size": 15,
+        **fields,
+    }
 
 
 def government_json(**fields) -> dict:
@@ -44,7 +50,13 @@ def government_json(**fields) -> dict:
 
 def senate_body(country_id: int = 1, **fields) -> dict:
     """The body creating the 'senate' kind, in Testland by default."""
-    return {"name": "senate", "country": country_id, "branch": "legislative", **fields}
+    return {
+        "name": "senate",
+        "country": country_id,
+        "branch": "legislative",
+        "size": 136,
+        **fields,
+    }
 
 
 def institution(label: str, *time_frames: dict, **fields) -> dict:
@@ -101,6 +113,7 @@ def test_create_success(admin_client):
         "name": "senate",
         "country": 1,
         "branch": "legislative",
+        "size": 136,
         "institutions": [],
     }
 
@@ -113,7 +126,16 @@ def test_create_without_data_400(admin_client):
         "name": ["This field is required."],
         "country": ["This field is required."],
         "branch": ["This field is required."],
+        "size": ["This field is required."],
     }
+
+
+@pytest.mark.parametrize("size", [0, -1])
+def test_create_invalid_size_400(admin_client, size):
+    response = admin_client.post(KINDS, senate_body(size=size), content_type=JSON)
+
+    assert response.status_code == 400
+    assert "size" in response.json()
 
 
 def test_create_unknown_branch_400(admin_client):
@@ -241,6 +263,7 @@ def test_list_without_permissions_shows_own_kinds(user_client, user_kind):
             "name": "cabinet",
             "country": user_kind.country_id,
             "branch": "executive",
+            "size": 10,
             "institutions": [],
         }
     ]
@@ -272,7 +295,12 @@ def test_create_without_permissions_forbidden(user_client, test_user_country):
 def test_update_without_permissions_forbidden(user_client, user_kind):
     response = user_client.put(
         kind_url(user_kind),
-        {"name": "Renamed", "country": user_kind.country_id, "branch": "executive"},
+        {
+            "name": "Renamed",
+            "country": user_kind.country_id,
+            "branch": "executive",
+            "size": 10,
+        },
         content_type=JSON,
     )
 
@@ -308,7 +336,12 @@ def test_delete_with_only_add_permission_forbidden(user_client, user_kind):
 def test_update_with_change_permission_success(user_client, user_kind):
     response = user_client.put(
         kind_url(user_kind),
-        {"name": "Renamed", "country": user_kind.country_id, "branch": "executive"},
+        {
+            "name": "Renamed",
+            "country": user_kind.country_id,
+            "branch": "executive",
+            "size": 10,
+        },
         content_type=JSON,
     )
 
@@ -445,7 +478,12 @@ def test_superuser_creates_in_other_users_country(admin_client, test_user_countr
 def test_superuser_updates_other_users_kind(admin_client, user_kind):
     response = admin_client.put(
         kind_url(user_kind),
-        {"name": "Renamed", "country": user_kind.country_id, "branch": "executive"},
+        {
+            "name": "Renamed",
+            "country": user_kind.country_id,
+            "branch": "executive",
+            "size": 10,
+        },
         content_type=JSON,
     )
 
@@ -506,6 +544,7 @@ def test_create_with_institutions_success(admin_client):
         "name": "senate",
         "country": 1,
         "branch": "legislative",
+        "size": 136,
         "institutions": [
             {
                 "id": first.id,

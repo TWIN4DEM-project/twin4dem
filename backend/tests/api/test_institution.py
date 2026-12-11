@@ -624,7 +624,7 @@ def test_update_duplicate_label_400(admin_client, senate_kind, make_senate):
 )
 def test_create_fills_payload_defaults_of_branch(admin_client, branch, payload):
     kind = InstitutionKind.objects.create(
-        country_id=1, branch=branch, institution_name="new kind"
+        country_id=1, branch=branch, institution_name="new kind", size=1
     )
 
     response = admin_client.post(

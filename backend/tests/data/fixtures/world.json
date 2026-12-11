@@ -7,17 +7,32 @@
   {
     "model": "common.institutionkind",
     "pk": 1,
-    "fields": {"country": 1, "branch": "executive", "institution_name": "government"}
+    "fields": {
+      "country": 1,
+      "branch": "executive",
+      "institution_name": "government",
+      "size": 15
+    }
   },
   {
     "model": "common.institutionkind",
     "pk": 2,
-    "fields": {"country": 1, "branch": "legislative", "institution_name": "parliament"}
+    "fields": {
+      "country": 1,
+      "branch": "legislative",
+      "institution_name": "parliament",
+      "size": 100
+    }
   },
   {
     "model": "common.institutionkind",
     "pk": 3,
-    "fields": {"country": 1, "branch": "judiciary", "institution_name": "court"}
+    "fields": {
+      "country": 1,
+      "branch": "judiciary",
+      "institution_name": "court",
+      "size": 5
+    }
   },
   {
     "model": "common.institution",

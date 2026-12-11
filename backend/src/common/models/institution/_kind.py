@@ -1,3 +1,4 @@
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
 
@@ -16,6 +17,7 @@ class InstitutionKind(models.Model):
     )
 
     branch = models.CharField(choices=InstitutionBranch.choices)
+    size = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
 
     def __str__(self):
         return f"{self.country}: {self.institution_name} ({self.branch})"
@@ -30,5 +32,9 @@ class InstitutionKind(models.Model):
             models.CheckConstraint(
                 name="ck_institutiontaxonomy_branch",
                 condition=Q(branch__in=InstitutionBranch.values),
+            ),
+            models.CheckConstraint(
+                name="ck_institutionkind_size_positive",
+                condition=Q(size__gte=1),
             ),
         ]

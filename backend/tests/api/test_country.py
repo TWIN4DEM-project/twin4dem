@@ -312,6 +312,7 @@ def test_delete_deletes_institution_kinds(admin_client, unused_country):
         country=unused_country,
         branch=InstitutionBranch.EXECUTIVE,
         institution_name="cabinet",
+        size=10,
     )
 
     response = admin_client.delete(country_url(unused_country))

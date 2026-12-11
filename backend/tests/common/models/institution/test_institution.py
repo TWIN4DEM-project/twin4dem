@@ -127,14 +127,18 @@ def test_deleting_country_deletes_institutions(france, cabinet_type):
 
 
 def test_institution_payload_of_an_unknown_branch_is_rejected():
-    kind = InstitutionKind(institution_name="council", country_id=1, branch="weird")
+    kind = InstitutionKind(
+        institution_name="council", country_id=1, branch="weird", size=1
+    )
 
     with pytest.raises(LookupError, match="not supported"):
         Institution(kind=kind, label="hall", size=1).get_payload()
 
 
 def test_institution_with_an_unknown_branch_fails_clean():
-    kind = InstitutionKind(institution_name="council", country_id=1, branch="weird")
+    kind = InstitutionKind(
+        institution_name="council", country_id=1, branch="weird", size=1
+    )
 
     with pytest.raises(ValidationError) as err_proxy:
         Institution(kind=kind, label="hall", size=1).clean()

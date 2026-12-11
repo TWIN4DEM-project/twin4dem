@@ -135,7 +135,7 @@ def test_institution_must_belong_to_simulated_country(test_settings, french_simu
     belgium = Country.objects.create(user_settings=test_settings, name="Belgium")
     belgian_cabinet = Institution.objects.create(
         kind=belgium.institution_kinds.create(
-            branch=InstitutionBranch.EXECUTIVE, institution_name="government"
+            branch=InstitutionBranch.EXECUTIVE, institution_name="government", size=15
         ),
         label="De Croo",
         size=15,
