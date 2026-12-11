@@ -33,12 +33,10 @@ class TimeFrameLookup[T: TimeFrameModel](ABC):
         )
 
     @abstractmethod
-    def __call__(self, at: datetime) -> T | None:
-        """Resolve the time frame corresponding to the timestamp.
+    def __call__(self, at: datetime) -> TimeFrameQuerySet:
+        """Resolve candidate time frames corresponding to the timestamp.
 
         :param at: a timezone-aware timestamp.
-        :returns: The resolved time frame, or ``None`` when the database does
-            not contain a valid time frame corresponding to the given timestamp.
-            Missing temporal data is an expected case which must be handled by
-            the caller.
+        :returns: A ``TimeFrameQuerySet`` of matching time frames, empty when no
+            candidate matches the given timestamp.
         """
