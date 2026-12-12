@@ -6,12 +6,12 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from twin4dem_data_contracts import models as contracts
 
-from common.models import UserSettings
+from common.models import UserSettings, VirtualTimeline
 
 from ._data_import._api import Api
 from ._data_import._exceptions import DataImportError
 from ._data_import._reader import read_records
-from ._data_import._writer import find_settings, write_country
+from ._data_import._writer import find_settings, find_timeline, write_country
 
 logger = logging.getLogger(__name__)
 
@@ -38,10 +38,19 @@ class Command(BaseCommand):
         parser.add_argument(
             "--password", help="Password of the user (asked for if not given)."
         )
+        parser.add_argument(
+            "--timeline",
+            default=VirtualTimeline.DEFAULT_LABEL,
+            help=(
+                "Label of an existing timeline of the default settings, which the "
+                'imported time frames are linked to (default: "default").'
+            ),
+        )
 
     def handle(self, *args, **options):
         username = options["username"]
         source = options["source"]
+        timeline = options["timeline"]
         if not source.is_dir():
             raise CommandError(
                 f"Import source '{source}' does not exist or is not a folder."
@@ -51,16 +60,18 @@ class Command(BaseCommand):
             api = Api(username, password)
             records = read_records(source)
             settings_id = find_settings(api, UserSettings.DEFAULT_LABEL)
+            timeline_id = find_timeline(api, settings_id, timeline)
             with transaction.atomic():
                 for country in records[contracts.Country]:
-                    write_country(api, settings_id, country, records)
+                    write_country(api, settings_id, timeline_id, country, records)
         except DataImportError as e:
             logger.error(e)
             raise CommandError("Import failed, nothing was saved.") from None
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Imported {source} into the default settings of {username}."
+                f"Imported {source} into the default settings of {username}, "
+                f"on the timeline '{timeline}'."
             )
         )
         for endpoint, count in api.created.items():

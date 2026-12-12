@@ -25,16 +25,25 @@ def find_settings(api: Api, label: str) -> int:
     raise DataImportError(f"settings '{label}' not found.")
 
 
+def find_timeline(api: Api, settings_id: int, label: str) -> int:
+    """The id of the timeline with `label` in the settings `settings_id`."""
+    for timeline in api.list("timeline"):
+        if timeline["userSettings"] == settings_id and timeline["label"] == label:
+            return timeline["id"]
+    raise DataImportError(f"timeline '{label}' not found.")
+
+
 def write_country(
     api: Api,
     settings_id: int,
+    timeline_id: int,
     country: contracts.Country,
     records: dict[type[BaseModel], list[BaseModel]],
 ) -> None:
     saved_country = _find_or_create_country(api, settings_id, country.name)
     for institution in records[contracts.Institution]:
         if institution.country_id == country.country_id:
-            _write_institution(api, saved_country, institution, records)
+            _write_institution(api, saved_country, timeline_id, institution, records)
     parties = [
         party
         for party in records[contracts.PoliticalParty]
@@ -49,12 +58,13 @@ def write_country(
         for position in records[contracts.PartyPosition]
         if position.political_party_id == party.political_party_id
     ]
-    _find_or_create_positions(api, saved_country, positions)
+    _find_or_create_positions(api, saved_country, timeline_id, positions)
 
 
 def _write_institution(
     api: Api,
     country: dict,
+    timeline_id: int,
     institution: contracts.Institution,
     records: dict[type[BaseModel], list[BaseModel]],
 ) -> None:
@@ -72,7 +82,7 @@ def _write_institution(
             label = instance.name
         else:
             label = f"{institution.name} ({instance.valid_from})"
-        _find_or_create_institution(api, country, kind, label, instance)
+        _find_or_create_institution(api, country, timeline_id, kind, label, instance)
 
 
 def _find_or_create_country(api: Api, settings_id: int, name: str) -> dict:
@@ -98,7 +108,12 @@ def _find_or_create_kind(
 
 
 def _find_or_create_institution(
-    api: Api, country: dict, kind: dict, label: str, instance: Instance
+    api: Api,
+    country: dict,
+    timeline_id: int,
+    kind: dict,
+    label: str,
+    instance: Instance,
 ) -> None:
     for found in api.list("institution", kind=kind["id"]):
         if found["label"] == label:
@@ -111,7 +126,11 @@ def _find_or_create_institution(
             "label": label,
             "size": instance.size,
             "timeFrames": [
-                {"validFrom": instance.valid_from, "validTo": instance.valid_to}
+                {
+                    "validFrom": instance.valid_from,
+                    "validTo": instance.valid_to,
+                    "timelines": [timeline_id],
+                }
             ],
         },
         f"institution '{label}' of {country['name']}",
@@ -144,7 +163,10 @@ def _find_or_create_parties(
 
 
 def _find_or_create_positions(
-    api: Api, country: dict, positions: list[tuple[dict, contracts.PartyPosition]]
+    api: Api,
+    country: dict,
+    timeline_id: int,
+    positions: list[tuple[dict, contracts.PartyPosition]],
 ) -> None:
     """
     Each position of a saved party, without a chamber, unless the party already
@@ -156,6 +178,7 @@ def _find_or_create_positions(
         {
             "party": party["id"],
             "chamber": None,
+            "timeline": timeline_id,
             "position": position.position,
             "validFrom": position.valid_from,
             "validTo": position.valid_to,
