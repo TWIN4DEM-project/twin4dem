@@ -16,6 +16,7 @@ from common.models import (
     Party,
     PartyPosition,
     UserSettings,
+    VirtualTimeline,
 )
 
 pytestmark = pytest.mark.django_db
@@ -95,15 +96,15 @@ def run(source: Path, *args: str) -> str:
     return out.getvalue()
 
 
-def run_import(source: Path) -> str:
+def run_import(source: Path, *args: str) -> str:
     """Import `source` as the importer."""
-    return run(source, *LOGIN)
+    return run(source, *LOGIN, *args)
 
 
-def fail_import(source: Path) -> None:
+def fail_import(source: Path, *args: str) -> None:
     """Import `source`, which must fail. The reason is in the log."""
     with pytest.raises(CommandError, match="Import failed, nothing was saved."):
-        run_import(source)
+        run_import(source, *args)
 
 
 def read_rows(path: Path) -> list[dict[str, str]]:
@@ -164,6 +165,10 @@ def default_settings(user) -> UserSettings:
     return UserSettings.objects.get(user=user, label="default")
 
 
+def default_timeline(user) -> VirtualTimeline:
+    return default_settings(user).timelines.get(label="default")
+
+
 def create_testland(user) -> Country:
     return Country.objects.create(user_settings=default_settings(user), name="Testland")
 
@@ -213,6 +218,20 @@ def positions(user) -> set[tuple]:
     )
 
 
+def frame_timelines(user) -> set[int | None]:
+    """
+    The timelines linked to the time frames of the institutions and positions
+    saved for `user`, where None stands for a time frame on all timelines.
+    """
+    institution_links = Institution.objects.filter(
+        kind__country__user_settings__user=user
+    ).values_list("time_frames__timelines", flat=True)
+    position_links = PartyPosition.objects.filter(
+        party__country__user_settings__user=user
+    ).values_list("time_frames__timelines", flat=True)
+    return set(institution_links) | set(position_links)
+
+
 def record_counts() -> list[int]:
     """How many records there are of each model that the import saves."""
     imported = (
@@ -242,6 +261,69 @@ def test_user_without_default_settings_is_an_error(testland, importer, caplog):
     fail_import(testland)
 
     assert "settings 'default' not found." in caplog.text
+
+
+def test_every_time_frame_is_on_the_default_timeline_only(testland, importer):
+    # a time frame without a timeline would also be on "alt"
+    VirtualTimeline.objects.create(
+        user_settings=default_settings(importer), label="alt"
+    )
+
+    run_import(testland)
+
+    assert frame_timelines(importer) == {default_timeline(importer).id}
+
+
+def test_settings_without_a_default_timeline_is_an_error(testland, importer, caplog):
+    default_settings(importer).timelines.update(label="alt")
+    counts = record_counts()
+
+    fail_import(testland)
+
+    assert record_counts() == counts
+    assert "timeline 'default' not found." in caplog.text
+
+
+def test_imports_on_the_timeline_given(testland, importer):
+    alt = VirtualTimeline.objects.create(
+        user_settings=default_settings(importer), label="alt"
+    )
+
+    out = run_import(testland, "--timeline=alt")
+
+    assert frame_timelines(importer) == {alt.id}
+    assert "on the timeline 'alt'." in out
+
+
+def test_unknown_timeline_is_an_error(testland, importer, caplog):
+    counts = record_counts()
+
+    fail_import(testland, "--timeline=alt")
+
+    assert record_counts() == counts
+    assert "timeline 'alt' not found." in caplog.text
+
+
+def test_timeline_of_another_user_is_not_used(
+    testland, importer, django_user_model, caplog
+):
+    other = django_user_model.objects.create_user("other")
+    VirtualTimeline.objects.create(user_settings=default_settings(other), label="alt")
+
+    fail_import(testland, "--timeline=alt")
+
+    assert "timeline 'alt' not found." in caplog.text
+
+
+def test_timeline_of_other_settings_of_the_importer_is_not_used(
+    testland, importer, caplog
+):
+    netherlands = UserSettings.objects.create(user=importer, label="Netherlands")
+    VirtualTimeline.objects.create(user_settings=netherlands, label="alt")
+
+    fail_import(testland, "--timeline=alt")
+
+    assert "timeline 'alt' not found." in caplog.text
 
 
 def test_imports_every_institution_record_with_its_time_frame(testland, importer):
