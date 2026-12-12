@@ -1,5 +1,6 @@
 import csv
 import shutil
+from datetime import date
 from io import StringIO
 from pathlib import Path
 from uuid import uuid4
@@ -22,6 +23,46 @@ pytestmark = pytest.mark.django_db
 PASSWORD = "importer-password"
 LOGIN = ("--username=importer", f"--password={PASSWORD}")
 RED_FIRST_POSITION = "b0000000-0000-4000-8000-000000000001"
+TESTLAND_INSTITUTIONS = {
+    ("executive", "Government", "Cabinet A", 12, date(2015, 1, 1), date(2020, 1, 1)),
+    ("executive", "Government", "Cabinet B", 15, date(2020, 1, 1), date(2024, 1, 1)),
+    (
+        "legislative",
+        "Parliament",
+        "Parliament (2015-03-01)",
+        90,
+        date(2015, 3, 1),
+        date(2020, 3, 1),
+    ),
+    (
+        "legislative",
+        "Parliament",
+        "Parliament (2020-03-01)",
+        100,
+        date(2020, 3, 1),
+        None,
+    ),
+    (
+        "judiciary",
+        "Constitutional Court",
+        "Constitutional Court (2010-01-01)",
+        9,
+        date(2010, 1, 1),
+        None,
+    ),
+}
+TESTLAND_KIND_SIZES = {
+    ("Government", 15),
+    ("Parliament", 100),
+    ("Constitutional Court", 9),
+}
+TESTLAND_POSITIONS = {
+    ("Red", "opposition", None, date(2015, 1, 1), date(2020, 1, 1)),
+    ("Red", "majority", None, date(2020, 1, 1), None),
+    ("Blue", "majority", None, date(2015, 1, 1), date(2020, 1, 1)),
+    ("Blue", "opposition", None, date(2020, 1, 1), None),
+    ("Grey", "opposition", None, date(2015, 1, 1), date(2019, 6, 1)),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -128,17 +169,24 @@ def create_testland(user) -> Country:
 
 
 def institutions(user) -> set[tuple]:
-    """(branch, kind name, label, size) of each institution saved for `user`."""
+    """(branch, kind, label, size, start, end) of each institution saved for `user`."""
     return set(
         Institution.objects.filter(kind__country__user_settings__user=user).values_list(
-            "kind__branch", "kind__institution_name", "label", "size"
+            "kind__branch",
+            "kind__institution_name",
+            "label",
+            "size",
+            "time_frames__valid_from__date",
+            "time_frames__valid_to__date",
         )
     )
 
 
-def institution(user, branch: str) -> Institution:
-    return Institution.objects.get(
-        kind__country__user_settings__user=user, kind__branch=branch
+def kind_sizes(user) -> set[tuple]:
+    return set(
+        InstitutionKind.objects.filter(country__user_settings__user=user).values_list(
+            "institution_name", "size"
+        )
     )
 
 
@@ -151,11 +199,17 @@ def parties(user) -> set[str]:
 
 
 def positions(user) -> set[tuple]:
-    """(party, position, chamber) of each party position saved for `user`."""
+    """(party, position, chamber, start, end) of each position saved for `user`."""
     return set(
         PartyPosition.objects.filter(
             party__country__user_settings__user=user
-        ).values_list("party__label", "position", "chamber__label")
+        ).values_list(
+            "party__label",
+            "position",
+            "chamber__label",
+            "time_frames__valid_from__date",
+            "time_frames__valid_to__date",
+        )
     )
 
 
@@ -182,41 +236,37 @@ def test_imports_the_country_into_the_default_settings(testland, importer):
     assert [country.name for country in countries] == ["Testland"]
 
 
-def test_imports_into_the_settings_given(testland, importer):
-    settings = UserSettings.objects.create(user=importer, label="Netherlands")
+def test_user_without_default_settings_is_an_error(testland, importer, caplog):
+    UserSettings.objects.filter(user=importer).update(label="Netherlands")
 
-    run(testland, *LOGIN, "--user-settings=Netherlands")
+    fail_import(testland)
 
-    assert [country.name for country in settings.countries.all()] == ["Testland"]
-    assert not default_settings(importer).countries.exists()
+    assert "settings 'default' not found." in caplog.text
 
 
-def test_imports_each_institution_with_its_most_recent_record(testland, importer):
-    # the last chamber has no end date, so it is still active; the last
-    # cabinet ended in 2024, but no cabinet came after it
+def test_imports_every_institution_record_with_its_time_frame(testland, importer):
     run_import(testland)
 
-    assert institutions(importer) == {
-        ("executive", "Government", "Cabinet B", 15),
-        ("legislative", "Parliament", "Parliament", 100),
-        ("judiciary", "Constitutional Court", "Constitutional Court", 9),
-    }
+    assert institutions(importer) == TESTLAND_INSTITUTIONS
 
 
-def test_imports_the_parties_not_dissolved_with_their_most_recent_position(
-    testland, importer
-):
+def test_each_kind_gets_the_size_of_its_most_recent_record(testland, importer):
+    # Cabinet A has 12 members and Cabinet B 15, the parliament had 90 seats
+    # and then 100
+    run_import(testland)
+
+    assert kind_sizes(importer) == TESTLAND_KIND_SIZES
+
+
+def test_imports_every_party_with_all_its_positions(testland, importer):
     # Green never had a position, Grey was dissolved in 2019
     run_import(testland)
 
-    assert parties(importer) == {"Red", "Blue", "Green"}
-    assert positions(importer) == {
-        ("Red", "majority", "Parliament"),
-        ("Blue", "opposition", "Parliament"),
-    }
+    assert parties(importer) == {"Red", "Blue", "Green", "Grey"}
+    assert positions(importer) == TESTLAND_POSITIONS
 
 
-def test_every_country_goes_into_the_same_settings(testland_copy, importer, caplog):
+def test_every_country_goes_into_the_same_settings(testland_copy, importer):
     add_row(
         testland_copy / "country.csv",
         {"name": "Testland"},
@@ -231,7 +281,6 @@ def test_every_country_goes_into_the_same_settings(testland_copy, importer, capl
     otherland = Country.objects.get(user_settings__user=importer, name="Otherland")
     assert not otherland.institution_kinds.exists()
     assert not otherland.parties.exists()
-    assert "Otherland: no executive institution" in caplog.text
 
 
 # Which records are taken
@@ -239,18 +288,17 @@ def test_every_country_goes_into_the_same_settings(testland_copy, importer, capl
 
 def test_order_of_the_rows_does_not_matter(testland_copy, importer):
     reverse_rows(testland_copy / "cabinet.csv")
+    reverse_rows(testland_copy / "chamber.csv")
     reverse_rows(testland_copy / "party-position.csv")
 
     run_import(testland_copy)
 
-    assert institution(importer, "executive").label == "Cabinet B"
-    assert positions(importer) == {
-        ("Red", "majority", "Parliament"),
-        ("Blue", "opposition", "Parliament"),
-    }
+    assert institutions(importer) == TESTLAND_INSTITUTIONS
+    assert kind_sizes(importer) == TESTLAND_KIND_SIZES
+    assert positions(importer) == TESTLAND_POSITIONS
 
 
-def test_institution_without_records_is_not_imported(testland_copy, importer, caplog):
+def test_institution_without_records_is_not_imported(testland_copy, importer):
     add_row(
         testland_copy / "institution.csv",
         {"name": "Parliament"},
@@ -260,48 +308,27 @@ def test_institution_without_records_is_not_imported(testland_copy, importer, ca
 
     run_import(testland_copy)
 
-    assert {name for _, name, *_ in institutions(importer)} == {
-        "Government",
-        "Parliament",
-        "Constitutional Court",
-    }
-    assert "'Senate' has no records, not imported." in caplog.text
+    assert kind_sizes(importer) == TESTLAND_KIND_SIZES
+    assert institutions(importer) == TESTLAND_INSTITUTIONS
 
 
-def test_every_chamber_is_imported_with_the_same_positions(testland_copy, importer):
+def test_every_chamber_is_imported_and_positions_are_not_copied_into_it(
+    testland_copy, importer
+):
     add_senate(testland_copy, size="50")
 
     run_import(testland_copy)
 
-    assert ("legislative", "Senate", "Senate", 50) in institutions(importer)
-    assert positions(importer) == {
-        ("Red", "majority", "Parliament"),
-        ("Blue", "opposition", "Parliament"),
-        ("Red", "majority", "Senate"),
-        ("Blue", "opposition", "Senate"),
-    }
-
-
-def test_more_parties_than_seats_in_a_chamber_is_a_warning(
-    testland_copy, importer, caplog
-):
-    add_senate(testland_copy, size="3")
-
-    run_import(testland_copy)
-
-    assert "3 parties for 3 seats in 'Senate'" in caplog.text
-    assert "seats in 'Parliament'" not in caplog.text
-
-
-def test_position_that_has_ended_is_still_imported(testland_copy, importer):
-    # Grey's only position ended in 2019
-    edit_rows(
-        testland_copy / "political-party.csv", {"name": "Grey"}, date_dissolved=""
+    senate = (
+        "legislative",
+        "Senate",
+        "Senate (2020-03-01)",
+        50,
+        date(2020, 3, 1),
+        None,
     )
-
-    run_import(testland_copy)
-
-    assert ("Grey", "opposition", "Parliament") in positions(importer)
+    assert senate in institutions(importer)
+    assert positions(importer) == TESTLAND_POSITIONS
 
 
 # Running it again
@@ -316,12 +343,40 @@ def test_second_run_adds_nothing(testland, importer):
     assert record_counts() == counts
 
 
+def test_positions_already_saved_are_kept_and_the_new_ones_added(
+    testland, testland_copy, importer
+):
+    path = testland_copy / "party-position.csv"
+    first = [r for r in read_rows(path) if r["party_position_id"] == RED_FIRST_POSITION]
+    write_rows(path, first)
+    run_import(testland_copy)
+
+    run_import(testland)
+
+    assert positions(importer) == TESTLAND_POSITIONS
+
+
+def test_position_without_a_start_date_is_not_added_again(testland_copy, importer):
+    edit_rows(
+        testland_copy / "party-position.csv",
+        {"party_position_id": RED_FIRST_POSITION},
+        valid_from="",
+    )
+    run_import(testland_copy)
+    counts = record_counts()
+
+    run_import(testland_copy)
+
+    assert record_counts() == counts
+
+
 def test_reports_how_many_records_it_created(testland, importer):
     first = run_import(testland)
     second = run_import(testland)
 
-    assert "party: 3 created" in first
-    assert "party-position: 2 created" in first
+    assert "institution: 5 created" in first
+    assert "party: 4 created" in first
+    assert "party-position: 5 created" in first
     assert "Nothing created." in second
 
 
@@ -335,12 +390,10 @@ def test_existing_records_are_kept_and_the_rest_added(testland, importer):
     assert sorted(country.parties.values_list("label", flat=True)) == [
         "Blue",
         "Green",
+        "Grey",
         "Red",
     ]
-    assert positions(importer) == {
-        ("Red", "majority", "Parliament"),
-        ("Blue", "opposition", "Parliament"),
-    }
+    assert positions(importer) == TESTLAND_POSITIONS
 
 
 def test_records_of_another_user_are_not_reused(testland, importer, django_user_model):
@@ -349,7 +402,7 @@ def test_records_of_another_user_are_not_reused(testland, importer, django_user_
 
     run_import(testland)
 
-    assert parties(importer) == {"Red", "Blue", "Green"}
+    assert parties(importer) == {"Red", "Blue", "Green", "Grey"}
     assert list(other_testland.parties.values_list("label", flat=True)) == ["Red"]
 
 
@@ -366,7 +419,6 @@ def test_missing_court_imports_the_rest_and_warns(testland_copy, importer, caplo
         "legislative",
     }
     assert "court.csv: file is missing" in caplog.text
-    assert "no judiciary institution" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -387,16 +439,12 @@ def test_missing_optional_file_is_a_warning(testland_copy, importer, caplog, fil
     assert f"{file_name}: file is missing, nothing imported from it." in caplog.text
 
 
-def test_without_a_chamber_parties_are_imported_without_positions(
-    testland_copy, importer, caplog
-):
+def test_without_a_chamber_positions_are_still_imported(testland_copy, importer):
     (testland_copy / "chamber.csv").unlink()
 
     run_import(testland_copy)
 
-    assert parties(importer) == {"Red", "Blue", "Green"}
-    assert positions(importer) == set()
-    assert "no chamber, party positions not imported" in caplog.text
+    assert positions(importer) == TESTLAND_POSITIONS
 
 
 @pytest.mark.parametrize("file_name", ["country.csv", "institution.csv"])
@@ -494,7 +542,7 @@ def test_party_named_twice_in_the_file_is_imported_once(testland_copy, importer)
 
     run_import(testland_copy)
 
-    assert parties(importer) == {"Red", "Blue", "Green"}
+    assert parties(importer) == {"Red", "Blue", "Green", "Grey"}
 
 
 def test_user_without_permissions_is_refused(testland, django_user_model, caplog):
@@ -528,14 +576,7 @@ def test_password_is_asked_when_not_given(testland, importer, monkeypatch):
 
     run(testland, "--username=importer")
 
-    assert parties(importer) == {"Red", "Blue", "Green"}
-
-
-def test_unknown_settings_is_an_error(testland, importer, caplog):
-    with pytest.raises(CommandError, match="Import failed, nothing was saved."):
-        run(testland, *LOGIN, "--user-settings=nowhere")
-
-    assert "settings 'nowhere' not found." in caplog.text
+    assert parties(importer) == {"Red", "Blue", "Green", "Grey"}
 
 
 @pytest.mark.parametrize("name", ["nowhere", "country.csv"])  # missing, a file
