@@ -12,6 +12,8 @@ from common.models import (
     Party,
     PartyLeadership,
     PartyLeadershipStint,
+    PartyMembership,
+    PartyMembershipPeriod,
     Person,
     VirtualTimeline,
 )
@@ -338,7 +340,10 @@ def test_delete_success(admin_client, person):
 def test_create_with_leadership_success(admin_client, majority_party, default_timeline):
     response = post(
         admin_client,
-        person_body(leaderOf=[leadership_body(majority_party, default_timeline)]),
+        person_body(
+            memberOf=[membership_body(majority_party, default_timeline)],
+            leaderOf=[leadership_body(majority_party, default_timeline)],
+        ),
     )
 
     assert response.status_code == 201
@@ -418,6 +423,7 @@ def test_list_excludes_existing_satellites(
     created = post(
         admin_client,
         person_body(
+            memberOf=[membership_body(majority_party, default_timeline)],
             leaderOf=[leadership_body(majority_party, default_timeline)],
             offices=[office_body(government, default_timeline)],
         ),
@@ -491,6 +497,7 @@ def test_create_with_invalid_office_400_creates_nothing(
     response = post(
         admin_client,
         person_body(
+            memberOf=[membership_body(majority_party, default_timeline)],
             leaderOf=[leadership_body(majority_party, default_timeline)],
             offices=[
                 office_body(
@@ -555,12 +562,17 @@ def test_create_rolls_back_after_persistence_error(
         OfficeHoldingCreateSerializer,
     )
 
+    office_creation_attempted = False
+
     def fail_create(self, validated_data):
+        nonlocal office_creation_attempted
+        office_creation_attempted = True
         person = validated_data["person"]
 
         # Confirm that persistence has already started.
         assert Person.objects.filter(pk=person.pk).exists()
         assert person.leadership_stints.exists()
+        assert person.membership_periods.exists()
 
         raise ValidationError("Office creation failed.")
 
@@ -574,6 +586,8 @@ def test_create_rolls_back_after_persistence_error(
         Person.objects.count(),
         PartyLeadership.objects.count(),
         PartyLeadershipStint.objects.count(),
+        PartyMembership.objects.count(),
+        PartyMembershipPeriod.objects.count(),
         OfficeHolding.objects.count(),
         OfficeSpan.objects.count(),
     )
@@ -581,17 +595,21 @@ def test_create_rolls_back_after_persistence_error(
     response = post(
         admin_client,
         person_body(
+            memberOf=[membership_body(majority_party, default_timeline)],
             leaderOf=[leadership_body(majority_party, default_timeline)],
             offices=[office_body(government, default_timeline)],
         ),
     )
 
     assert response.status_code == 400
+    assert office_creation_attempted
 
     assert (
         Person.objects.count(),
         PartyLeadership.objects.count(),
         PartyLeadershipStint.objects.count(),
+        PartyMembership.objects.count(),
+        PartyMembershipPeriod.objects.count(),
         OfficeHolding.objects.count(),
         OfficeSpan.objects.count(),
     ) == counts_before
@@ -610,6 +628,9 @@ def test_detail_shows_leadership_in_chronological_order(
     response = post(
         admin_client,
         person_body(
+            memberOf=[
+                membership_body(majority_party, default_timeline, validFrom=dt(2010)),
+            ],
             leaderOf=[
                 leadership_body(
                     majority_party,
@@ -623,7 +644,7 @@ def test_detail_shows_leadership_in_chronological_order(
                     validFrom=dt(2010),
                     validTo=dt(2015),
                 ),
-            ]
+            ],
         ),
     )
 
@@ -690,6 +711,7 @@ def test_update_preserves_satellites(
     created = post(
         admin_client,
         person_body(
+            memberOf=[membership_body(majority_party, default_timeline)],
             leaderOf=[leadership_body(majority_party, default_timeline)],
             offices=[office_body(government, default_timeline)],
         ),
@@ -699,6 +721,7 @@ def test_update_preserves_satellites(
 
     person = Person.objects.get(pk=created.json()["id"])
 
+    membership_ids = list(person.membership_periods.values_list("id", flat=True))
     leadership_ids = list(person.leadership_stints.values_list("id", flat=True))
     office_ids = list(person.office_spans.values_list("id", flat=True))
 
@@ -717,6 +740,9 @@ def test_update_preserves_satellites(
     assert list(person.leadership_stints.values_list("id", flat=True)) == leadership_ids
 
     assert list(person.office_spans.values_list("id", flat=True)) == office_ids
+    assert (
+        list(person.membership_periods.values_list("id", flat=True)) == membership_ids
+    )
 
 
 # AC2: cascading deletion
@@ -731,6 +757,7 @@ def test_delete_cascades_to_satellites(
     created = post(
         admin_client,
         person_body(
+            memberOf=[membership_body(majority_party, default_timeline)],
             leaderOf=[leadership_body(majority_party, default_timeline)],
             offices=[office_body(government, default_timeline)],
         ),
@@ -740,9 +767,11 @@ def test_delete_cascades_to_satellites(
 
     person = Person.objects.get(pk=created.json()["id"])
 
+    period = person.membership_periods.get()
     stint = person.leadership_stints.get()
     office = person.office_spans.get()
 
+    membership_id = period.subject_id
     leadership_id = stint.subject_id
     holding_id = office.subject_id
 
@@ -752,6 +781,9 @@ def test_delete_cascades_to_satellites(
     assert response.content == b""
 
     assert not Person.objects.filter(pk=person.pk).exists()
+
+    assert not PartyMembership.objects.filter(pk=membership_id).exists()
+    assert not PartyMembershipPeriod.objects.filter(pk=period.pk).exists()
 
     assert not PartyLeadership.objects.filter(pk=leadership_id).exists()
 
@@ -1013,6 +1045,7 @@ def test_create_with_overlapping_leadership_stints_400(
     response = post(
         admin_client,
         person_body(
+            memberOf=[membership_body(majority_party, default_timeline)],
             leaderOf=[
                 leadership_body(
                     majority_party,
@@ -1026,7 +1059,7 @@ def test_create_with_overlapping_leadership_stints_400(
                     validFrom=dt(2022),
                     validTo=dt(2024),
                 ),
-            ]
+            ],
         ),
     )
 
@@ -1087,3 +1120,24 @@ def test_create_with_snake_case_leadership_without_permission_403(
     )
 
     assert response.status_code == 403
+
+
+def test_create_with_leadership_without_membership_400(
+    admin_client, majority_party, default_timeline
+):
+    response = post(
+        admin_client,
+        person_body(leaderOf=[leadership_body(majority_party, default_timeline)]),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["leader_of"] == [
+        {
+            "non_field_errors": [
+                "The person must be a valid member of the party "
+                "on all applicable timelines throughout the "
+                "entire leadership stint."
+            ]
+        }
+    ]
+    assert not Person.objects.filter(name="John Smith").exists()

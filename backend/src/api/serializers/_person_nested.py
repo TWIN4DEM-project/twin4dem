@@ -149,6 +149,14 @@ class PersonCreateSerializer(PersonSerializer):
 
         self._create_satellites(
             person,
+            membership_periods,
+            "member_of",
+            "member_of",
+            PartyMembershipCreateSerializer,
+        )
+
+        self._create_satellites(
+            person,
             leadership_stints,
             "leader_of",
             "stints",
@@ -161,14 +169,6 @@ class PersonCreateSerializer(PersonSerializer):
             "offices",
             "offices",
             OfficeHoldingCreateSerializer,
-        )
-
-        self._create_satellites(
-            person,
-            membership_periods,
-            "member_of",
-            "member_of",
-            PartyMembershipCreateSerializer,
         )
 
         return person
