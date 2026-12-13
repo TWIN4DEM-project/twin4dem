@@ -1,4 +1,12 @@
-from common.models import PartyLeadership, PartyLeadershipStint, Person
+from django.core.exceptions import ValidationError
+
+from common.models import (
+    PartyLeadership,
+    PartyLeadershipStint,
+    PartyMembership,
+    Person,
+)
+
 from ._base import LCCModelSerializer
 from ._party_time_frame import (
     PartyTimeFrameInputSerializer,
@@ -56,6 +64,24 @@ class PartyLeadershipStintInputSerializer(PartyTimeFrameInputSerializer):
     class Meta(PartyTimeFrameInputSerializer.Meta):
         model = PartyLeadershipStint
 
+    @staticmethod
+    def validate_membership(person, attrs):
+        """Ensure the person is a valid member of the party
+        throughout the leadership stint.
+        """
+        if not PartyMembership.objects.covers_leadership_stint(
+            person=person,
+            party=attrs["party"],
+            timelines=attrs.get("timelines") or [],
+            valid_from=attrs.get("valid_from"),
+            valid_to=attrs.get("valid_to"),
+        ):
+            raise ValidationError(
+                "The person must be a valid member of the party "
+                "on all applicable timelines throughout the "
+                "entire leadership stint."
+            )
+
 
 class PartyLeadershipCreateSerializer(LCCModelSerializer):
     """Serialize multiple leadership stints to be added to a person's career.
@@ -79,12 +105,21 @@ class PartyLeadershipCreateSerializer(LCCModelSerializer):
 
         :param validated_data: The validated ``person`` and ``stints``.
         :returns: The person the stints were added to.
-        :raises django.core.exceptions.ValidationError: If a stint conflicts
-            with the time frames already recorded; stints saved before it are
-            not rolled back unless the caller runs in a transaction.
+        :raises django.core.exceptions.ValidationError: If the person is not
+            a valid party member throughout a leadership stint, or if a stint
+            conflicts with the time frames already recorded; stints saved
+            before a conflict are not rolled back unless the caller runs
+            in a transaction.
         """
         person = validated_data["person"]
+        stints = validated_data["stints"]
+
+        for attrs in stints:
+            PartyLeadershipStintInputSerializer.validate_membership(person, attrs)
+
         leadership, _ = PartyLeadership.objects.get_or_create(person=person)
-        for attrs in validated_data["stints"]:
+
+        for attrs in stints:
             PartyLeadershipStint.objects.occupy(leadership, **attrs)
+
         return person

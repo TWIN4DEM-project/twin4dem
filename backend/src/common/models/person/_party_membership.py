@@ -3,16 +3,55 @@ from django.db.models import F, Q
 
 from common.models import Party, PartyPosition, PartyPositionType
 from common.models.timeline import (
+    TimeFrameModel,
     TimeFrameSubject,
     TimeFrameSubjectQuerySet,
-    TimeFrameModel,
     TimelineMap,
     VirtualTimeline,
 )
+
 from ._person_relation import PersonRelationModel
 
 
 class PartyMembershipQuerySet(TimeFrameSubjectQuerySet):
+    def covers_leadership_stint(
+        self,
+        person,
+        party: Party,
+        timelines: list[VirtualTimeline],
+        valid_from=None,
+        valid_to=None,
+    ) -> bool:
+        """Check whether membership covers the entire leadership stint
+        on all requested timelines.
+        """
+        periods = PartyMembershipPeriod.objects.filter(
+            subject__in=self.filter(person=person),
+            party=party,
+        )
+
+        if valid_from is None:
+            periods = periods.filter(valid_from__isnull=True)
+        else:
+            periods = periods.filter(
+                Q(valid_from__isnull=True) | Q(valid_from__lte=valid_from)
+            )
+
+        if valid_to is None:
+            periods = periods.filter(valid_to__isnull=True)
+        else:
+            periods = periods.filter(
+                Q(valid_to__isnull=True) | Q(valid_to__gte=valid_to)
+            )
+
+        if not timelines:
+            return periods.filter(timelines__isnull=True).exists()
+
+        return all(
+            periods.filter(Q(timelines=timeline) | Q(timelines__isnull=True)).exists()
+            for timeline in timelines
+        )
+
     def related_positions(
         self,
         parties: models.QuerySet[Party] | None = None,
@@ -26,6 +65,7 @@ class PartyMembershipQuerySet(TimeFrameSubjectQuerySet):
         """
         membership_on_all_timelines = Q(party__party_members__timelines__isnull=True)
         position_on_all_timelines = Q(time_frames__timelines__isnull=True)
+
         if timeline is None:
             all_matching_member_pos_timelines = Q(
                 time_frames__timelines=F("party__party_members__timelines")
@@ -41,9 +81,11 @@ class PartyMembershipQuerySet(TimeFrameSubjectQuerySet):
             applies = (member_pos_matching_timelines | membership_on_all_timelines) & (
                 pos_matches_input_timeline | position_on_all_timelines
             )
+
         scope = Q(party__party_members__subject__in=self)
         if parties is not None:
             scope &= Q(party__in=parties)
+
         return PartyPosition.objects.filter(scope & applies).distinct()
 
 

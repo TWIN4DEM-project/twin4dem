@@ -1,9 +1,10 @@
 from typing import TYPE_CHECKING
+
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Q, F
+from django.db.models import F, Q
 
-from common.models import Country
+from common.models.world._country import Country
 
 from ._office_holding import OfficeSpan
 from ._party_leadership import PartyLeadershipStint
@@ -52,6 +53,6 @@ class Person(models.Model):
 
     def clean(self) -> None:
         if self.dod is None or self.dob is None:
-            return None
+            return
         if self.dod < self.dob:
             raise ValidationError("Date of death must follow date of birth")
