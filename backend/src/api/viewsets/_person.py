@@ -25,6 +25,8 @@ class CanAddNestedSatellites(permissions.BasePermission):
             "leaderOf": "common.add_partyleadershipstint",
             "leader_of": "common.add_partyleadershipstint",
             "offices": "common.add_officespan",
+            "memberOf": "common.add_partymembershipperiod",
+            "member_of": "common.add_partymembershipperiod",
         }
 
         return all(

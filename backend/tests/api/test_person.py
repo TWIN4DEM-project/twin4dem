@@ -78,6 +78,48 @@ def leadership_body(party, timeline, **fields) -> dict:
     }
 
 
+def membership_body(party, timeline, **fields) -> dict:
+    return {
+        "partyId": party.id,
+        "timelineIds": [timeline.id],
+        "validFrom": dt(2020),
+        "validTo": None,
+        **fields,
+    }
+
+
+def test_create_with_membership_success(
+    admin_client,
+    majority_party,
+    default_timeline,
+):
+    response = post(
+        admin_client,
+        person_body(
+            memberOf=[
+                membership_body(
+                    majority_party,
+                    default_timeline,
+                )
+            ],
+        ),
+    )
+
+    assert response.status_code == 201
+
+    person = Person.objects.get(pk=response.json()["id"])
+    period = person.membership_periods.get()
+
+    assert period.party_id == majority_party.id
+    assert period.valid_from == at(2020)
+    assert period.valid_to is None
+    assert list(period.timelines.all()) == [default_timeline]
+
+    assert len(response.json()["memberOf"]) == 1
+    assert response.json()["leaderOf"] == []
+    assert response.json()["offices"] == []
+
+
 def office_body(institution, timeline, **fields) -> dict:
     """A nested office span."""
     return {
@@ -152,6 +194,7 @@ def test_get_by_id_success(admin_client, person):
         **person_json(person),
         "leaderOf": [],
         "offices": [],
+        "memberOf": [],
     }
 
 
@@ -210,6 +253,7 @@ def test_create_success(admin_client):
         **person_json(person),
         "leaderOf": [],
         "offices": [],
+        "memberOf": [],
     }
 
 
@@ -332,7 +376,7 @@ def test_create_with_office_success(admin_client, government, default_timeline):
     assert response.json()["leaderOf"] == []
 
 
-def test_create_with_all_available_satellites_success(
+def test_create_with_all_satellites_success(
     admin_client,
     majority_party,
     government,
@@ -341,6 +385,7 @@ def test_create_with_all_available_satellites_success(
     response = post(
         admin_client,
         person_body(
+            memberOf=[membership_body(majority_party, default_timeline)],
             leaderOf=[leadership_body(majority_party, default_timeline)],
             offices=[office_body(government, default_timeline)],
         ),
@@ -350,9 +395,11 @@ def test_create_with_all_available_satellites_success(
 
     person = Person.objects.get(pk=response.json()["id"])
 
+    assert person.membership_periods.count() == 1
     assert person.leadership_stints.count() == 1
     assert person.office_spans.count() == 1
 
+    assert len(response.json()["memberOf"]) == 1
     assert len(response.json()["leaderOf"]) == 1
     assert len(response.json()["offices"]) == 1
 
