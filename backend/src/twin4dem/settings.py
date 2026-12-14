@@ -167,25 +167,25 @@ DJANGO_VITE = {
     )
 }
 
-# Channels
+# Redis
 REDIS_HOST = os.getenv("TWIN4DEM_BACKEND_REDIS_HOST", "localhost")
 REDIS_PORT = int(os.getenv("TWIN4DEM_BACKEND_REDIS_PORT", 6379))
+REDIS_BASE_URL = f"redis://{REDIS_HOST}:{REDIS_PORT}"
+
+# Channels
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [(REDIS_HOST, REDIS_PORT)],
+            "hosts": [f"{REDIS_BASE_URL}/0"],
         },
     },
 }
 
 # Celery
-CELERY_USER = os.getenv("TWIN4DEM_BACKEND_CELERY_USER", "twin4dem")
-CELERY_PASS = os.getenv("TWIN4DEM_BACKEND_CELERY_PASS", "twin4dem")
-CELERY_HOST = os.getenv("TWIN4DEM_BACKEND_CELERY_HOST", "localhost")
-CELERY_PORT = int(os.getenv("TWIN4DEM_BACKEND_CELERY_PORT", 5672))
-CELERY_BROKER_URL = f"amqp://{CELERY_USER}:{CELERY_PASS}@{CELERY_HOST}:{CELERY_PORT}//"
-CELERY_RESULT_BACKEND = "rpc://"
+CELERY_BROKER_URL = f"{REDIS_BASE_URL}/1"
+CELERY_RESULT_BACKEND = f"{REDIS_BASE_URL}/2"
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 
 # Logging
 LOGGING = {
