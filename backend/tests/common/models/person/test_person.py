@@ -71,3 +71,43 @@ def test_clean_person_with_dod_after_dob_raises_validation_error(france):
 
     assert err_proxy.value is not None
     assert err_proxy.value.messages == ["Date of death must follow date of birth"]
+
+
+def test_people_without_source_id_are_saved(france):
+    Person.objects.create(name="Karl Dorf", country=france)
+    Person.objects.create(name="Lulu Lemon", country=france)
+
+    source_ids = Person.objects.filter(country=france).values_list(
+        "source_id", flat=True
+    )
+    assert list(source_ids) == [None, None]
+
+
+def test_person_with_duplicate_source_id_raises_integrity_error(france):
+    Person.objects.create(name="Karl Dorf", source_id="wp4-person-001", country=france)
+
+    with pytest.raises(IntegrityError) as err_proxy:
+        Person.objects.create(
+            name="Lulu Lemon", source_id="wp4-person-001", country=france
+        )
+
+    assert str(err_proxy.value) == "UNIQUE constraint failed: people.source_id"
+
+
+def test_clean_person_without_source_id_is_valid(france):
+    person = Person(name="Karl Dorf", country=france)
+
+    person.full_clean()
+
+    assert person.source_id is None
+
+
+def test_clean_person_with_too_long_source_id_raises_validation_error(france):
+    person = Person(name="Karl Dorf", source_id="x" * 33, country=france)
+
+    with pytest.raises(ValidationError) as err_proxy:
+        person.full_clean()
+
+    assert err_proxy.value.message_dict == {
+        "source_id": ["Ensure this value has at most 32 characters (it has 33)."]
+    }
