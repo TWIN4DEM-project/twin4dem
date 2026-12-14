@@ -9,7 +9,6 @@ from ._institution import (
 )
 from ._kind import InstitutionKind
 
-
 __all__ = (
     "CabinetPayload",
     "ChamberPayload",

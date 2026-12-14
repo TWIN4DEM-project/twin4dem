@@ -6,19 +6,19 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "case-switcher>=1.3.13",
-    "celery>=5.6.0",
+    "celery[redis]>=5.7.0",
     "channels-redis>=4.3.0",
     "channels[daphne]>=4.3.2",
-    "daphne>=4.2.1",
-    "django>=6.0.0",
-    "django-allauth[socialaccount]>=65.13.1",
-    "django-pydantic-field>=0.5.1",
+    "daphne>=4.2.3",
+    "django>=6.1.4",
+    "django-allauth[socialaccount]>=65.23.1",
+    "django-pydantic-field>=0.6.1",
     "django-sass-processor>=1.4.2",
-    "django-vite>=3.1.0",
-    "djangorestframework>=3.16.1",
-    "psycopg2>=2.9.11",
-    "pydantic>=2.13.4,<2.14",
-    "requests>=2.32.5",
+    "django-vite>=3.2.0",
+    "djangorestframework>=3.18.3",
+    "psycopg2>=2.9.13",
+    "pydantic>=2.14.4,<3",
+    "requests>=2.34.2",
 ]
 
 [tool.uv]
@@ -50,6 +50,7 @@ target-version = ['py313']
 include = '\.(pyi?|ipynb)$'
 
 [tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
 extend-select = ["TID251"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
@@ -88,29 +89,29 @@ extend-select = ["TID251"]
 
 [dependency-groups]
 dev = [
-    "black[jupyter]>=25.12.0",
+    "black[jupyter]>=26.12.0",
     "django-browser-reload>=1.21.0",
-    "django-compressor>=4.6.0",
-    "django-debug-toolbar>=6.1.0",
+    "django-compressor>=4.7.0",
+    "django-debug-toolbar>=9.0.0",
     "django-watchfiles>=1.4.0",
     "libsass>=0.23.0",
-    "pytest>=9.0.1",
-    "pytest-asyncio>=1.3.0",
-    "pytest-cov>=7.0.0",
-    "pytest-django>=4.11.1",
-    "ruff>=0.14.9",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "pytest-django>=4.14.0",
+    "ruff>=0.17.7",
     "twin4dem-data-contracts",
-    "types-channels>=4.3.0.20250822",
+    "types-channels>=4.3.0.20261204",
 ]
 prod = []
 notebooks = [
-    "ipykernel>=7.1.0",
-    "ipywidgets>=8.1.8",
+    "ipykernel>=7.4.0",
+    "ipywidgets>=8.1.9",
     "jupyter>=1.1.1",
-    "matplotlib>=3.10.8",
-    "numpy>=2.4.1",
-    "pandas>=3.0.0",
-    "scikit-learn>=1.8.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
     "seaborn>=0.13.2",
-    "sqlalchemy>=2.0.46",
+    "sqlalchemy>=2.1.10",
 ]

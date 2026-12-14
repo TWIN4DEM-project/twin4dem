@@ -15,7 +15,6 @@ from ._log import (
 )
 from ._unit import AggrandisementUnit
 
-
 __all__ = (
     "AggrandisementBatch",
     "AggrandisementPathType",

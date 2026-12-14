@@ -6,7 +6,6 @@ from django.contrib.staticfiles import finders
 from django.test import Client
 from django.urls import reverse
 
-
 # ==================================================
 # POINT 1 - ADMIN NAVIGATION
 # ==================================================

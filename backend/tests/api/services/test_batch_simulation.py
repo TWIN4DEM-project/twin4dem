@@ -9,6 +9,7 @@ from django.contrib.contenttypes.models import ContentType
 _tested_module = pytest.importorskip(
     "api.services._batch_simulation",
     reason="batch builder deprecated pending complete rewrite for the new data model",
+    exc_type=ImportError,
 )
 
 from api.serializers import SimulationSerializer  # noqa: E402

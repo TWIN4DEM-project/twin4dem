@@ -15,7 +15,6 @@ from channels.security.websocket import AllowedHostsOriginValidator
 from django.core.asgi import get_asgi_application
 from web.routing import websocket_urlpatterns
 
-
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "twin4dem.settings")
 
 application = get_asgi_application()

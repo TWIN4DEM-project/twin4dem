@@ -1,7 +1,6 @@
 import pytest
 from common.models import OfficeHolding, OfficeSpan
 
-
 pytestmark = pytest.mark.django_db
 
 

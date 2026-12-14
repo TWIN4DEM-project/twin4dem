@@ -5,7 +5,6 @@ from ._judiciary import Judge, JudgeLink
 from ._legislative import MemberOfParliament
 from ._simulation import Simulation, SimulationInstitution
 
-
 __all__ = (
     "BeliefModel",
     "InfluencerModel",

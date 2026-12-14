@@ -16,7 +16,6 @@ from ._timeframe import (
     TimelineSelectionFormMixin,
 )
 
-
 FRAME_FIELDS = ("valid_from", "valid_to", "timeline_selection")
 
 

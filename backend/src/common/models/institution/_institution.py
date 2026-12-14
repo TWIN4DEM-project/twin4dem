@@ -9,7 +9,6 @@ from ..timeline import TimeFrameModel, TimeFrameSubject
 from ._branch import InstitutionBranch
 from ._kind import InstitutionKind
 
-
 type Probability = Annotated[float, Field(ge=0.0, le=1.0)]
 
 

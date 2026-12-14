@@ -86,6 +86,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "LIST_SERIALIZER_ERRORS_AS_DICT": False,
 }
 
 # Database

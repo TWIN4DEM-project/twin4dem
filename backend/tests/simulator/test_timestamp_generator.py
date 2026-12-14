@@ -12,7 +12,6 @@ from simulator.timestamps import (
     get_step_timestamp_generator,
 )
 
-
 ANCHOR_TS = datetime(2024, 1, 15, 9, 0, tzinfo=UTC)
 ONE_DAY = timedelta(days=1)
 

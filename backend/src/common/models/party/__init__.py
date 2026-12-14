@@ -6,7 +6,6 @@ from ._party_position import (
     party_position_at,
 )
 
-
 __all__ = (
     "Party",
     "PartyPosition",
