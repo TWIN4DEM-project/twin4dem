@@ -603,15 +603,15 @@ def test_invalid_value_is_an_error_and_nothing_is_saved(
 def test_record_rejected_by_the_api_rolls_back_the_whole_import(
     testland_copy, importer, caplog
 ):
-    # the contract accepts the name, the API's 50-character party label does
+    # the contract accepts the name, the API's 255-character party label does
     # not; Blue comes after Red, so records were already saved when it fails
-    edit_rows(testland_copy / "political-party.csv", {"name": "Blue"}, name="B" * 51)
+    edit_rows(testland_copy / "political-party.csv", {"name": "Blue"}, name="B" * 256)
     counts = record_counts()
 
     fail_import(testland_copy)
 
-    assert f"party '{'B' * 51}' of Testland" in caplog.text
-    assert "no more than 50 characters" in caplog.text
+    assert f"party '{'B' * 256}' of Testland" in caplog.text
+    assert "no more than 255 characters" in caplog.text
     assert record_counts() == counts
 
 
