@@ -6,10 +6,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from twin4dem_data_contracts import models as contracts
 
+from common.models import UserSettings
+
 from ._data_import._api import Api
 from ._data_import._exceptions import DataImportError
 from ._data_import._reader import read_records
-from ._data_import._selection import select_institutions, select_parties
 from ._data_import._writer import find_settings, write_country
 
 logger = logging.getLogger(__name__)
@@ -18,10 +19,11 @@ logger = logging.getLogger(__name__)
 class Command(BaseCommand):
     help = (
         "Import data (CSV files following the twin4dem data contracts) into "
-        "the settings of a superuser, through the app's API. Currently supports "
-        "constitutional-level data. Each institution and party is imported "
-        "with its most recent record. Records that already exist are skipped, "
-        "so running it again only adds what is new."
+        "the default settings of a superuser, through the app's API. Currently "
+        "supports constitutional-level data. Every record is imported with its "
+        "dates, and each cabinet, chamber or court record becomes an institution "
+        "of its own. Records that already exist are skipped, so running it again "
+        "only adds what is new."
     )
 
     def add_arguments(self, parser):
@@ -36,12 +38,6 @@ class Command(BaseCommand):
         parser.add_argument(
             "--password", help="Password of the user (asked for if not given)."
         )
-        parser.add_argument(
-            "--user-settings",
-            default="default",
-            help="Label of the user's settings that receive the data "
-            "(default: default).",
-        )
 
     def handle(self, *args, **options):
         username = options["username"]
@@ -54,20 +50,17 @@ class Command(BaseCommand):
         try:
             api = Api(username, password)
             records = read_records(source)
-            settings_id = find_settings(api, options["user_settings"])
+            settings_id = find_settings(api, UserSettings.DEFAULT_LABEL)
             with transaction.atomic():
                 for country in records[contracts.Country]:
-                    institutions = select_institutions(records, country)
-                    parties = select_parties(records, country)
-                    write_country(api, settings_id, country, institutions, parties)
+                    write_country(api, settings_id, country, records)
         except DataImportError as e:
             logger.error(e)
             raise CommandError("Import failed, nothing was saved.") from None
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Imported {source} into settings "
-                f"'{options['user_settings']}' of {username}."
+                f"Imported {source} into the default settings of {username}."
             )
         )
         for endpoint, count in api.created.items():

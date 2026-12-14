@@ -1,14 +1,20 @@
-import logging
+from datetime import date, datetime
 
+from pydantic import BaseModel
 from twin4dem_data_contracts import models as contracts
 
 from common.models import InstitutionBranch
 
 from ._api import Api
 from ._exceptions import DataImportError
-from ._selection import Instance
 
-logger = logging.getLogger(__name__)
+type Instance = contracts.Cabinet | contracts.Chamber | contracts.Court
+
+BRANCHES: dict[str, tuple[InstitutionBranch, type[Instance]]] = {
+    "executive": (InstitutionBranch.EXECUTIVE, contracts.Cabinet),
+    "legislative": (InstitutionBranch.LEGISLATIVE, contracts.Chamber),
+    "judicial": (InstitutionBranch.JUDICIARY, contracts.Court),
+}
 
 
 def find_settings(api: Api, label: str) -> int:
@@ -23,42 +29,50 @@ def write_country(
     api: Api,
     settings_id: int,
     country: contracts.Country,
-    institutions: list[tuple[InstitutionBranch, contracts.Institution, Instance]],
-    parties: list[tuple[contracts.PoliticalParty, contracts.PartyPosition | None]],
+    records: dict[type[BaseModel], list[BaseModel]],
 ) -> None:
     saved_country = _find_or_create_country(api, settings_id, country.name)
-    chambers = []
-    for branch, institution, instance in institutions:
-        kind = _find_or_create_kind(
-            api, saved_country, institution.name, branch, instance.size
-        )
+    for institution in records[contracts.Institution]:
+        if institution.country_id == country.country_id:
+            _write_institution(api, saved_country, institution, records)
+    parties = [
+        party
+        for party in records[contracts.PoliticalParty]
+        if party.country_id == country.country_id
+    ]
+    saved_parties = _find_or_create_parties(
+        api, saved_country, [party.name for party in parties]
+    )
+    positions = [
+        (saved_parties[party.name], position)
+        for party in parties
+        for position in records[contracts.PartyPosition]
+        if position.political_party_id == party.political_party_id
+    ]
+    _find_or_create_positions(api, saved_country, positions)
+
+
+def _write_institution(
+    api: Api,
+    country: dict,
+    institution: contracts.Institution,
+    records: dict[type[BaseModel], list[BaseModel]],
+) -> None:
+    branch, contract = BRANCHES[institution.branch]
+    instances = [
+        r for r in records[contract] if r.institution_id == institution.institution_id
+    ]
+    if not instances:
+        return
+    kind = _find_or_create_kind(
+        api, country, institution.name, branch, _latest(instances).size
+    )
+    for instance in instances:
         if isinstance(instance, contracts.Cabinet):
             label = instance.name
         else:
-            label = institution.name
-        saved_institution = _find_or_create_institution(
-            api, saved_country, kind, label, instance.size
-        )
-        if branch == InstitutionBranch.LEGISLATIVE:
-            chambers.append(saved_institution)
-    saved_parties = _find_or_create_parties(
-        api, saved_country, [party.name for party, _ in parties]
-    )
-    positions = [
-        (saved_parties[party.name], position.position)
-        for party, position in parties
-        if position is not None
-    ]
-    for chamber in chambers:
-        _find_or_create_positions(api, chamber, positions)
-        if len(saved_parties) >= chamber["size"]:
-            logger.warning(
-                f"{country.name}: {len(saved_parties)} parties for "
-                f"{chamber['size']} seats in '{chamber['label']}', each party "
-                "gets only its leader."
-            )
-    if not chambers and positions:
-        logger.warning(f"{country.name}: no chamber, party positions not imported.")
+            label = f"{institution.name} ({instance.valid_from})"
+        _find_or_create_institution(api, country, kind, label, instance)
 
 
 def _find_or_create_country(api: Api, settings_id: int, name: str) -> dict:
@@ -84,16 +98,32 @@ def _find_or_create_kind(
 
 
 def _find_or_create_institution(
-    api: Api, country: dict, kind: dict, label: str, size: int
-) -> dict:
-    found = api.list("institution", kind=kind["id"])
-    if found:
-        return found[0]
-    return api.create(
+    api: Api, country: dict, kind: dict, label: str, instance: Instance
+) -> None:
+    for found in api.list("institution", kind=kind["id"]):
+        if found["label"] == label:
+            return
+    api.create(
         "institution",
-        {"country": country["id"], "kind": kind["id"], "label": label, "size": size},
+        {
+            "country": country["id"],
+            "kind": kind["id"],
+            "label": label,
+            "size": instance.size,
+            "timeFrames": [
+                {"validFrom": instance.valid_from, "validTo": instance.valid_to}
+            ],
+        },
         f"institution '{label}' of {country['name']}",
     )
+
+
+def _latest(instances: list[Instance]) -> Instance:
+    """
+    The record that ends last. A record without an end date is still active,
+    so it is the latest.
+    """
+    return max(instances, key=lambda r: r.valid_to or date.max)
 
 
 def _find_or_create_parties(
@@ -114,17 +144,29 @@ def _find_or_create_parties(
 
 
 def _find_or_create_positions(
-    api: Api, chamber: dict, positions: list[tuple[dict, str]]
+    api: Api, country: dict, positions: list[tuple[dict, contracts.PartyPosition]]
 ) -> None:
     """
-    The position of each party in `chamber`, unless it already has one there,
-    created in one request.
+    Each position of a saved party, without a chamber, unless the party already
+    has a position starting on the same day. The missing ones are created in one
+    request.
     """
-    positioned = {p["party"] for p in api.list("party-position", chamber=chamber["id"])}
+    saved = {(p["party"], _start_day(p)) for p in api.list("party-position")}
     missing = [
-        {"party": party["id"], "chamber": chamber["id"], "position": position}
+        {
+            "party": party["id"],
+            "chamber": None,
+            "position": position.position,
+            "validFrom": position.valid_from,
+            "validTo": position.valid_to,
+        }
         for party, position in positions
-        if party["id"] not in positioned
+        if (party["id"], position.valid_from) not in saved
     ]
     if missing:
-        api.create("party-position", missing, f"positions in '{chamber['label']}'")
+        api.create("party-position", missing, f"party positions of {country['name']}")
+
+
+def _start_day(position: dict) -> date | None:
+    start = position["validFrom"]
+    return datetime.fromisoformat(start).date() if start else None
