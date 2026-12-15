@@ -15,7 +15,7 @@ class Party(models.Model):
     country = models.ForeignKey(
         to=Country, on_delete=models.CASCADE, related_name="parties"
     )
-    label = models.CharField(max_length=50)
+    label = models.CharField(max_length=255)
 
     def __str__(self):
         return self.label
