@@ -103,11 +103,11 @@ def test_clean_person_without_source_id_is_valid(france):
 
 
 def test_clean_person_with_too_long_source_id_raises_validation_error(france):
-    person = Person(name="Karl Dorf", source_id="x" * 33, country=france)
+    person = Person(name="Karl Dorf", source_id="x" * 256, country=france)
 
     with pytest.raises(ValidationError) as err_proxy:
         person.full_clean()
 
     assert err_proxy.value.message_dict == {
-        "source_id": ["Ensure this value has at most 32 characters (it has 33)."]
+        "source_id": ["Ensure this value has at most 255 characters (it has 256)."]
     }
