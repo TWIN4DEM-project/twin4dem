@@ -1,0 +1,136 @@
+name: Publish Docker Image
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag on main to build and publish (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-publish-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build & Push Production Image (${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve tag, enforce main ancestry, and validate VERSION
+        id: validate
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${INPUT_TAG}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+
+          if ! [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "Error: tag '${tag}' must match 'v<X.Y.Z>'." >&2
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+
+          git fetch origin main:refs/remotes/origin/main --tags --force
+          if ! git rev-parse -q --verify "refs/tags/${tag}^{commit}" >/dev/null; then
+            echo "Error: tag '${tag}' does not exist." >&2
+            exit 1
+          fi
+
+          git checkout --detach "refs/tags/${tag}"
+
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "Error: tag '${tag}' ($(git rev-parse --short HEAD)) is not an ancestor of origin/main." >&2
+            exit 1
+          fi
+
+          if [ ! -f VERSION ]; then
+            echo "Error: VERSION file not found at tag '${tag}'." >&2
+            exit 1
+          fi
+
+          file_ver="$(tr -d '[:space:]' < VERSION)"
+          if [ "$file_ver" != "$version" ]; then
+            echo "Error: VERSION (${file_ver}) does not match tag '${tag}' (${version})." >&2
+            exit 1
+          fi
+
+          if [ -f .bumpversion.toml ]; then
+            bump_ver="$(awk -F'=' '/^[[:space:]]*current_version[[:space:]]*=/ { gsub(/["'\''[:space:]]/, "", $2); print $2; exit }' .bumpversion.toml)"
+            if [ "$bump_ver" != "$version" ]; then
+              echo "Error: .bumpversion.toml (${bump_ver}) does not match tag '${tag}' (${version})." >&2
+              exit 1
+            fi
+          fi
+
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enforce GHCR tag immutability
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo_lc="${GITHUB_REPOSITORY,,}"
+          image_ref="ghcr.io/${repo_lc}:${{ steps.validate.outputs.version }}"
+
+          if docker buildx imagetools inspect "$image_ref" >/dev/null 2>&1; then
+            echo "Error: ${image_ref} already exists in GHCR and cannot be rebuilt or overwritten." >&2
+            exit 1
+          fi
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          context: git
+          images: ghcr.io/${{ github.repository }}
+          bake-target: backend_prod
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ steps.validate.outputs.tag }}
+
+      - name: Build and push production image with Bake
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: |
+            ./docker-bake.hcl
+            ${{ steps.meta.outputs.bake-file }}
+          targets: backend_prod
+          push: true
+          set: |
+            frontend_prod.platform=linux/amd64
+            frontend_prod.cache-from=type=gha,scope=frontend_prod
+            frontend_prod.cache-to=type=gha,scope=frontend_prod,mode=max
+            backend_prod.platform=linux/amd64
+            backend_prod.cache-from=type=gha,scope=backend_prod
+            backend_prod.cache-to=type=gha,scope=backend_prod,mode=max

@@ -1,0 +1,33 @@
+# Build-context exclusions for repo-root Docker / Bake builds
+.git/
+.github/
+.gitignore
+.gitattributes
+.idea/
+.vscode/
+.devcontainer/
+.junie/
+.DS_Store
+**/.DS_Store
+
+# Python / test / lint artifacts
+**/__pycache__/
+**/*.py[cod]
+**/*.orig
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+/backend/.venv/
+/backend/.coverage
+/backend/coverage.xml
+/backend/pytest-results/
+
+# Frontend build artifacts & node_modules
+/frontend/node_modules/
+/frontend/dist/
+/assets/frontend/
+
+# Local raw data batches & secrets (keep backend/tests/data/)
+/data/
+.env
+.env.*
