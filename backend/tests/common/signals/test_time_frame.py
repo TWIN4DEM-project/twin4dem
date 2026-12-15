@@ -7,7 +7,6 @@ from common.models import (
     PartyPositionType,
 )
 
-
 pytestmark = pytest.mark.django_db
 
 

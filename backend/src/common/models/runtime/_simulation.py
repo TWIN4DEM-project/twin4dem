@@ -9,7 +9,6 @@ from ..world import (
     UserSettings,
 )
 
-
 _SEAT_WORD_BY_BRANCH = {
     InstitutionBranch.EXECUTIVE: "cabinet",
     InstitutionBranch.LEGISLATIVE: "chamber",

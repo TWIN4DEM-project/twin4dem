@@ -9,7 +9,6 @@ from django.urls import re_path
 
 from web.channels._base_consumer import Twin4DemAsyncConsumer
 
-
 DEFAULT_TEST_ROUTE = "basic-test-route/"
 
 

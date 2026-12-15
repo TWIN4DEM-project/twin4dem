@@ -4,7 +4,7 @@
     "../docker-compose.dev.yaml"
   ],
   "service": "backend",
-  "runServices": ["redis", "broker", "db", "frontend"],
+  "runServices": ["redis", "db", "frontend"],
   "workspaceFolder": "/twin4dem/backend",
   "shutdownAction": "stopCompose",
   "postCreateCommand": "uv run python src/manage.py migrate"

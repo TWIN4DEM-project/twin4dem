@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from common.dto import SimulationStepResult
 from simulator.tasks import run_simulation, executive_submodel, decide_and_dispatch
 
-
 TEST_CHANNEL = "test-channel"
 
 
