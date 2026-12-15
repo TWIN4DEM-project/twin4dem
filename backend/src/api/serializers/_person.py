@@ -42,7 +42,7 @@ class PersonListSerializer(LCCModelSerializer):
 
     class Meta:
         model = Person
-        fields = ["id", "name", "citizenship", "dob", "dod"]
+        fields = ["id", "source_id", "name", "citizenship", "dob", "dod"]
 
 
 class PersonSerializer(LCCModelSerializer):
@@ -50,7 +50,8 @@ class PersonSerializer(LCCModelSerializer):
 
     class Meta:
         model = Person
-        fields = ["id", "name", "citizenship", "dob", "dod"]
+        fields = ["id", "source_id", "name", "citizenship", "dob", "dod"]
+        extra_kwargs = {"source_id": {"allow_blank": False}}
 
     def to_internal_value(self, data):
         if self.instance is not None:

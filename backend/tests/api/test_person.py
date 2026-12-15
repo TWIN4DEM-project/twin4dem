@@ -23,7 +23,7 @@ def list_url() -> str:
     return reverse("person-list")
 
 
-def detail_url(pk: int) -> str:
+def detail_url(pk: int | str) -> str:
     return reverse("person-detail", args=[pk])
 
 
@@ -31,7 +31,7 @@ def post(client, data):
     return client.post(list_url(), data, content_type="application/json")
 
 
-def put(client, pk: int, data):
+def put(client, pk: int | str, data):
     return client.put(detail_url(pk), data, content_type="application/json")
 
 
@@ -60,6 +60,7 @@ def person_json(person: Person) -> dict:
     """A person as returned by the list API."""
     return {
         "id": person.id,
+        "sourceId": person.source_id,
         "name": person.name,
         "citizenship": person.country_id,
         "dob": person.dob.isoformat() if person.dob else None,
@@ -146,6 +147,15 @@ def user_person(test_user_country) -> Person:
     return Person.objects.create(
         name="Userland person",
         country=test_user_country,
+    )
+
+
+@pytest.fixture
+def imported_person() -> Person:
+    return Person.objects.create(
+        name="Imported person",
+        country_id=1,
+        source_id="wp4-person-001",
     )
 
 
@@ -1087,3 +1097,94 @@ def test_create_with_snake_case_leadership_without_permission_403(
     )
 
     assert response.status_code == 403
+
+
+# Source ID
+
+
+def test_get_by_source_id_success(admin_client, imported_person):
+    response = admin_client.get(detail_url("wp4-person-001"))
+
+    assert response.status_code == 200
+    assert response.json() == {
+        **person_json(imported_person),
+        "leaderOf": [],
+        "offices": [],
+        "memberOf": [],
+    }
+
+
+def test_get_by_numeric_source_id_when_no_person_has_that_id(admin_client):
+    person = Person.objects.create(name="Imported", country_id=1, source_id="9999")
+
+    response = admin_client.get(detail_url("9999"))
+
+    assert response.status_code == 200
+    assert response.json()["id"] == person.id
+
+
+def test_get_by_id_before_an_equal_source_id(admin_client, person):
+    Person.objects.create(name="Imported", country_id=1, source_id=str(person.id))
+
+    response = admin_client.get(detail_url(person.id))
+
+    assert response.status_code == 200
+    assert response.json()["id"] == person.id
+
+
+def test_unknown_source_id_404(admin_client):
+    response = admin_client.get(detail_url("wp4-unknown"))
+
+    assert response.status_code == 404
+
+
+def test_other_users_person_by_source_id_forbidden(user_client, imported_person):
+    response = user_client.get(detail_url("wp4-person-001"))
+
+    assert response.status_code == 403
+
+
+def test_update_by_source_id_success(admin_client, imported_person):
+    response = put(admin_client, "wp4-person-001", person_body(name="Updated person"))
+
+    assert response.status_code == 200
+
+    imported_person.refresh_from_db()
+
+    assert imported_person.name == "Updated person"
+    assert response.json() == person_json(imported_person)
+
+
+def test_delete_by_source_id_success(admin_client, imported_person):
+    response = admin_client.delete(detail_url("wp4-person-001"))
+
+    assert response.status_code == 204
+    assert not Person.objects.filter(pk=imported_person.pk).exists()
+
+
+def test_create_with_source_id_success(admin_client):
+    response = post(admin_client, person_body(sourceId="wp4-person-002"))
+
+    assert response.status_code == 201
+
+    person = Person.objects.get(pk=response.json()["id"])
+
+    assert person.source_id == "wp4-person-002"
+
+
+def test_create_with_taken_source_id_400(admin_client, imported_person):
+    response = post(admin_client, person_body(sourceId="wp4-person-001"))
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "source_id": ["Person with this source id already exists."]
+    }
+    assert Person.objects.filter(source_id="wp4-person-001").count() == 1
+
+
+def test_create_with_empty_source_id_400(admin_client):
+    response = post(admin_client, person_body(sourceId=""))
+
+    assert response.status_code == 400
+    assert response.json() == {"source_id": ["This field may not be blank."]}
+    assert not Person.objects.filter(name="John Smith").exists()

@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 from rest_framework import permissions, routers, serializers, status, viewsets
 from rest_framework.response import Response
 
@@ -69,7 +70,13 @@ class PersonViewSet(viewsets.ModelViewSet):
         return persons
 
     def get_object(self):
-        person = super().get_object()
+        """The person with the ID in the URL, or else the one with that source ID."""
+        lookup = self.kwargs["pk"]
+        persons = self.filter_queryset(self.get_queryset())
+        person = persons.filter(pk=lookup).first() if lookup.isdecimal() else None
+        if person is None:
+            person = get_object_or_404(persons, source_id=lookup)
+        self.check_object_permissions(self.request, person)
         PersonService.check_access(self.request.user, person)
         return person
 
