@@ -69,7 +69,10 @@ export function useWebSocketStream<T>(url: string | null, options: Options = {})
   }, [connect]);
 
   const send = useCallback((action: Action) => {
-    socketRef.current?.send(JSON.stringify(action));
+    if (socketRef.current?.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    socketRef.current.send(JSON.stringify(action));
   }, []);
 
   const stream = {

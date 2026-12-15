@@ -82,9 +82,11 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
   const isActive = stepNo < maxStepCount;
 
   // websocket
-  const { send, stream } = useWebSocketStream<SimulationState>(
-    `ws://localhost:8000/ws/simulation/${simulationId}/`,
-  );
+  const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const wsUrl = simulationIdNo
+    ? `${wsProtocol}//${window.location.host}/ws/simulation/${simulationIdNo}/`
+    : null;
+  const { send, stream } = useWebSocketStream<SimulationState>(wsUrl);
 
   // load the settings
   const loadSettings = useCallback(async () => {
