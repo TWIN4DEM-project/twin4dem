@@ -3309,6 +3309,18 @@ wheels = [
 ]
 
 [[package]]
+name = "servestatic"
+version = "4.5.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "asgiref" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/47/c0/7971832ca38064dd9e318d577f5048d884c94fbbb81128e900db1b55d4be/servestatic-4.5.1.tar.gz", hash = "sha256:24d33c2d36d9feb0e19c9afa7d80354a5530f110e29ab402248eb5de9053eb8e", size = 39874, upload-time = "2026-12-02T06:00:37.429Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dd/27/f0c7d396d21f765aa84da764bace01bcfc00aa4c1b0c95cf1bf7bcd91cd3/servestatic-4.5.1-py3-none-any.whl", hash = "sha256:16addfe342bd6183b1bfc1dd73621aa56318de0efca21621cc16fe2a61d52303", size = 46977, upload-time = "2026-12-02T06:00:36.386Z" },
+]
+
+[[package]]
 name = "service-identity"
 version = "26.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3565,23 +3577,24 @@ dependencies = [
     { name = "daphne" },
     { name = "django" },
     { name = "django-allauth", extra = ["socialaccount"] },
+    { name = "django-compressor" },
     { name = "django-pydantic-field" },
     { name = "django-sass-processor" },
     { name = "django-vite" },
     { name = "djangorestframework" },
+    { name = "libsass" },
     { name = "psycopg2" },
     { name = "pydantic" },
     { name = "requests" },
+    { name = "servestatic" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "black", extra = ["jupyter"] },
     { name = "django-browser-reload" },
-    { name = "django-compressor" },
     { name = "django-debug-toolbar" },
     { name = "django-watchfiles" },
-    { name = "libsass" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
@@ -3611,23 +3624,24 @@ requires-dist = [
     { name = "daphne", specifier = ">=4.2.3" },
     { name = "django", specifier = ">=6.1.4" },
     { name = "django-allauth", extras = ["socialaccount"], specifier = ">=65.23.1" },
+    { name = "django-compressor", specifier = ">=4.7.0" },
     { name = "django-pydantic-field", specifier = ">=0.6.1" },
     { name = "django-sass-processor", specifier = ">=1.4.2" },
     { name = "django-vite", specifier = ">=3.2.0" },
     { name = "djangorestframework", specifier = ">=3.18.3" },
+    { name = "libsass", specifier = ">=0.23.0" },
     { name = "psycopg2", specifier = ">=2.9.13" },
     { name = "pydantic", specifier = ">=2.14.4,<3" },
     { name = "requests", specifier = ">=2.34.2" },
+    { name = "servestatic", specifier = ">=4.5.1" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "black", extras = ["jupyter"], specifier = ">=26.12.0" },
     { name = "django-browser-reload", specifier = ">=1.21.0" },
-    { name = "django-compressor", specifier = ">=4.7.0" },
     { name = "django-debug-toolbar", specifier = ">=9.0.0" },
     { name = "django-watchfiles", specifier = ">=1.4.0" },
-    { name = "libsass", specifier = ">=0.23.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
