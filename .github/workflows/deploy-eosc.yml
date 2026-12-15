@@ -74,10 +74,8 @@ jobs:
           docker buildx imagetools inspect "$IMAGE_REF" >/dev/null
           echo "$HELM_TOKEN" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
           owner_lc="${GITHUB_REPOSITORY_OWNER,,}"
-          helm pull "oci://ghcr.io/${owner_lc}/twin4dem-charts/twin4dem" \
-            --version "$CHART_VERSION" \
-            --destination "${RUNNER_TEMP}/chart-check" >/dev/null
-          rm -rf "${RUNNER_TEMP}/chart-check"
+          helm show chart "oci://ghcr.io/${owner_lc}/twin4dem-charts/twin4dem" \
+            --version "$CHART_VERSION" >/dev/null
 
       - name: Configure EOSC kubeconfig and decode values.eosc.yml
         shell: bash
