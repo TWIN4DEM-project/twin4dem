@@ -1,0 +1,140 @@
+name: Deploy to EOSC
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Published twin4dem Docker image tag to deploy (e.g. 0.1.0)'
+        required: true
+        default: '0.1.0'
+        type: string
+      chart_version:
+        description: 'twin4dem Helm chart version in GHCR (e.g. 0.2.1)'
+        required: true
+        default: '0.2.1'
+        type: string
+      run_migrations:
+        description: 'Run Django database migrations before rollout'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deploy-eosc
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Helm Deploy (${{ inputs.image_tag }})
+    runs-on: ubuntu-latest
+    environment: eosc
+    steps:
+      - name: Validate deployment inputs
+        id: validate
+        shell: bash
+        env:
+          INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+          INPUT_CHART_VERSION: ${{ inputs.chart_version }}
+          INPUT_RUN_MIGRATIONS: ${{ inputs.run_migrations }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$INPUT_IMAGE_TAG" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+            echo "Error: invalid image_tag '${INPUT_IMAGE_TAG}'." >&2
+            exit 1
+          fi
+          if ! [[ "$INPUT_CHART_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: chart_version '${INPUT_CHART_VERSION}' must match '<X.Y.Z>'." >&2
+            exit 1
+          fi
+          repo_lc="${GITHUB_REPOSITORY,,}"
+          echo "image_ref=ghcr.io/${repo_lc}:${INPUT_IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v5
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify target Docker image and Helm chart exist in GHCR
+        shell: bash
+        env:
+          HELM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_REF: ${{ steps.validate.outputs.image_ref }}
+          CHART_VERSION: ${{ inputs.chart_version }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$IMAGE_REF" >/dev/null
+          echo "$HELM_TOKEN" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
+          owner_lc="${GITHUB_REPOSITORY_OWNER,,}"
+          helm pull "oci://ghcr.io/${owner_lc}/twin4dem-charts/twin4dem" \
+            --version "$CHART_VERSION" \
+            --destination "${RUNNER_TEMP}/chart-check" >/dev/null
+          rm -rf "${RUNNER_TEMP}/chart-check"
+
+      - name: Configure EOSC kubeconfig and decode values.eosc.yml
+        shell: bash
+        env:
+          EOSC_SERVER: ${{ secrets.EOSC_SERVER }}
+          EOSC_NAMESPACE: ${{ secrets.EOSC_NAMESPACE }}
+          EOSC_DEPLOY_TOKEN: ${{ secrets.EOSC_DEPLOY_TOKEN }}
+          VALUES_EOSC_YAML: ${{ secrets.VALUES_EOSC_YAML }}
+        run: |
+          set -euo pipefail
+          kubeconfig="${RUNNER_TEMP}/kubeconfig"
+          values_file="${RUNNER_TEMP}/values.eosc.yml"
+
+          umask 077
+          printf '%s' "$VALUES_EOSC_YAML" | base64 --decode > "$values_file"
+
+          KUBECONFIG="$kubeconfig" kubectl config set-cluster eosc --server="$EOSC_SERVER" >/dev/null
+          KUBECONFIG="$kubeconfig" kubectl config set-credentials github-deploy --token="$EOSC_DEPLOY_TOKEN" >/dev/null
+          KUBECONFIG="$kubeconfig" kubectl config set-context eosc \
+            --cluster=eosc \
+            --user=github-deploy \
+            --namespace="$EOSC_NAMESPACE" >/dev/null
+          KUBECONFIG="$kubeconfig" kubectl config use-context eosc >/dev/null
+          KUBECONFIG="$kubeconfig" kubectl auth can-i create deployments -n "$EOSC_NAMESPACE" >/dev/null
+
+      - name: Deploy twin4dem to EOSC via Helm
+        shell: bash
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kubeconfig
+          EOSC_NAMESPACE: ${{ secrets.EOSC_NAMESPACE }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          CHART_VERSION: ${{ inputs.chart_version }}
+          RUN_MIGRATIONS: ${{ inputs.run_migrations }}
+        run: |
+          set -euo pipefail
+          owner_lc="${GITHUB_REPOSITORY_OWNER,,}"
+          helm upgrade --install twin4dem "oci://ghcr.io/${owner_lc}/twin4dem-charts/twin4dem" \
+            --version "$CHART_VERSION" \
+            --namespace "$EOSC_NAMESPACE" \
+            -f "${RUNNER_TEMP}/values.eosc.yml" \
+            --set-string "image.tag=${IMAGE_TAG}" \
+            --set "migrations.enabled=${RUN_MIGRATIONS}" \
+            --wait \
+            --timeout 5m
+
+      - name: Verify rollout status
+        shell: bash
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kubeconfig
+          EOSC_NAMESPACE: ${{ secrets.EOSC_NAMESPACE }}
+        run: |
+          set -euo pipefail
+          kubectl rollout status deployment/twin4dem -n "$EOSC_NAMESPACE" --timeout=120s
+          kubectl rollout status deployment/twin4dem-celery -n "$EOSC_NAMESPACE" --timeout=120s
+          kubectl get pods,routes -n "$EOSC_NAMESPACE" -l app.kubernetes.io/instance=twin4dem
+
+      - name: Clean up temporary credentials
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/kubeconfig" "${RUNNER_TEMP}/values.eosc.yml"
