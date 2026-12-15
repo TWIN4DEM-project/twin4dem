@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 class Person(models.Model):
     id = models.AutoField(primary_key=True)
+    source_id = models.CharField(max_length=255, null=True, blank=True, unique=True)
     name = models.CharField(max_length=100)
     country = models.ForeignKey(Country, on_delete=models.RESTRICT, null=False)
     dob = models.DateField(null=True, blank=True)
