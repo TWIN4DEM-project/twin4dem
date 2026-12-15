@@ -177,7 +177,7 @@ CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [f"{REDIS_BASE_URL}/0"],
+            "hosts": [{"address": f"{REDIS_BASE_URL}/0", "socket_timeout": None}],
         },
     },
 }
