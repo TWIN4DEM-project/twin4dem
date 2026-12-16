@@ -119,6 +119,41 @@ jobs:
           KUBECONFIG="$kubeconfig" kubectl config use-context eosc >/dev/null
           KUBECONFIG="$kubeconfig" kubectl auth can-i create deployments -n "$EOSC_NAMESPACE" >/dev/null
 
+      - name: Sync admin credentials to twin4dem-app-env Secret
+        shell: bash
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kubeconfig
+          EOSC_NAMESPACE: ${{ secrets.EOSC_NAMESPACE }}
+          EOSC_SECRET_NAME: ${{ vars.EOSC_SECRET_NAME }}
+          HYDRATE_DB: ${{ inputs.hydrate_db }}
+          TWIN4DEM_BACKEND_ADMIN_PASSWORD: ${{ secrets.TWIN4DEM_BACKEND_ADMIN_PASSWORD }}
+          TWIN4DEM_BACKEND_ADMIN_USERNAME: ${{ vars.TWIN4DEM_BACKEND_ADMIN_USERNAME }}
+          TWIN4DEM_BACKEND_ADMIN_EMAIL: ${{ vars.TWIN4DEM_BACKEND_ADMIN_EMAIL }}
+        run: |
+          set -euo pipefail
+          if [ "$HYDRATE_DB" = "true" ] && [ -z "${TWIN4DEM_BACKEND_ADMIN_PASSWORD}" ]; then
+            echo "Error: TWIN4DEM_BACKEND_ADMIN_PASSWORD secret must be set in the 'eosc' environment when hydrate_db=true." >&2
+            exit 1
+          fi
+          payload="$(jq -n \
+            --arg pw "$TWIN4DEM_BACKEND_ADMIN_PASSWORD" \
+            --arg user "$TWIN4DEM_BACKEND_ADMIN_USERNAME" \
+            --arg email "$TWIN4DEM_BACKEND_ADMIN_EMAIL" \
+            '{stringData: (
+              (if $pw != "" then {TWIN4DEM_BACKEND_ADMIN_PASSWORD: $pw} else {} end)
+              + (if $user != "" then {TWIN4DEM_BACKEND_ADMIN_USERNAME: $user} else {} end)
+              + (if $email != "" then {TWIN4DEM_BACKEND_ADMIN_EMAIL: $email} else {} end)
+            )}'
+          )"
+          if [ "$(printf '%s' "$payload" | jq '.stringData | length')" -eq 0 ]; then
+            echo "No admin credentials configured in 'eosc' environment; skipping Secret sync."
+            exit 0
+          fi
+          printf '%s' "$payload" | kubectl patch secret "$EOSC_SECRET_NAME" \
+            -n "$EOSC_NAMESPACE" \
+            --type=merge \
+            --patch-file /dev/stdin >/dev/null
+
       - name: Deploy twin4dem to EOSC via Helm
         shell: bash
         env:
