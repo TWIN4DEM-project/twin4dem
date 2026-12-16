@@ -64,10 +64,11 @@ class SocialLoginResult:
 def ensure_social_logins() -> SocialLoginResult:
     """Update the configured ``Site`` and Google/Microsoft ``SocialApp`` rows.
 
-    The site is updated only when ``TWIN4DEM_BACKEND_SITE_DOMAIN`` is set. Each
-    provider is updated in place and linked to ``SITE_ID`` only when both its
-    client ID and secret are set, so partial or local environments skip missing
-    entries safely.
+    The site is updated only when ``TWIN4DEM_BACKEND_SITE_DOMAIN`` is set. The
+    ``Site.name`` is truncated to the field's maximum length when a domain or
+    configured name exceeds it. Each provider is updated in place and linked to
+    ``SITE_ID`` only when both its client ID and secret are set, so partial or
+    local environments skip missing entries safely.
 
     :returns: Summary of the synchronized site domain and provider outcomes.
     """
@@ -84,7 +85,8 @@ def _sync_site() -> Site | None:
     domain = os.getenv(SITE_DOMAIN_ENV, "").strip()
     if not domain:
         return Site.objects.filter(pk=dj_settings.SITE_ID).first()
-    name = os.getenv(SITE_NAME_ENV, "").strip() or domain
+    max_length = Site._meta.get_field("name").max_length
+    name = (os.getenv(SITE_NAME_ENV, "").strip() or domain)[:max_length]
     site, _ = Site.objects.update_or_create(
         pk=dj_settings.SITE_ID, defaults={"domain": domain, "name": name}
     )
