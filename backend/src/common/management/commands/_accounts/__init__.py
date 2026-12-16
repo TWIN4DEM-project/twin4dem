@@ -7,5 +7,16 @@ credentials configured in the cluster.
 """
 
 from ._admin import AdminAccount, ensure_admin_superuser
+from ._staff_group import (
+    STAFF_GROUP_NAME,
+    StaffGroupResult,
+    ensure_staff_user_group,
+)
 
-__all__ = ["AdminAccount", "ensure_admin_superuser"]
+__all__ = [
+    "AdminAccount",
+    "STAFF_GROUP_NAME",
+    "StaffGroupResult",
+    "ensure_admin_superuser",
+    "ensure_staff_user_group",
+]
