@@ -11,7 +11,7 @@ on:
       chart_version:
         description: 'twin4dem Helm chart version in GHCR (e.g. 0.4.0)'
         required: true
-        default: '0.3.0'
+        default: '0.4.0'
         type: string
       run_migrations:
         description: 'Run Django database migrations before rollout'
