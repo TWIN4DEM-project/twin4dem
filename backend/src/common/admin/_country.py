@@ -33,6 +33,14 @@ class CountryAdminForm(forms.ModelForm):
         if self.instance.pk is None:
             self.instance.user_settings_id = user_settings_id
 
+    def clean(self):
+        cleaned_data = super().clean()
+        if self.instance.pk is None and self.instance.user_settings_id is None:
+            raise forms.ValidationError(
+                "Select a user settings context before adding a country."
+            )
+        return cleaned_data
+
 
 @admin.register(Country)
 class CountryAdmin(admin.ModelAdmin):

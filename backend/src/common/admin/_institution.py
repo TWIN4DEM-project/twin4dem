@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from ..models import Institution, InstitutionKind, InstitutionTimeFrame
+from ._scoping import scope_queryset_by_settings
 from ._timeframe import TimeFrameInline, TimeFrameInlineAdminMixin, TimeFrameInlineForm
 
 
@@ -23,14 +24,13 @@ class InstitutionAdmin(TimeFrameInlineAdminMixin, admin.ModelAdmin):
     inlines = [InstitutionTimeFrameInline]
 
     def get_queryset(self, request):
-        qs = super().get_queryset(request)
-        if request.user.is_superuser:
-            return qs
-        return qs.filter(kind__country__user_settings__user=request.user)
+        return scope_queryset_by_settings(
+            super().get_queryset(request), request, "kind__country__user_settings"
+        )
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "kind" and not request.user.is_superuser:
-            kwargs["queryset"] = InstitutionKind.objects.filter(
-                country__user_settings__user=request.user
+        if db_field.name == "kind":
+            kwargs["queryset"] = scope_queryset_by_settings(
+                InstitutionKind.objects.all(), request, "country__user_settings"
             )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
