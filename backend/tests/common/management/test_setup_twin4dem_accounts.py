@@ -306,6 +306,36 @@ def test_social_logins_uses_configured_site_name(settings, monkeypatch):
     assert site.name == "TWIN4DEM"
 
 
+def test_social_logins_truncates_default_site_name_to_max_length(settings, monkeypatch):
+    long_domain = (
+        "twin4dem-gp-01a19d04-7248-4162-8de8-41c232151433."
+        "eu-2.open-science-cloud-user-apps.eu"
+    )
+    max_length = Site._meta.get_field("name").max_length
+    monkeypatch.setenv(ENV_SITE_DOMAIN, long_domain)
+    monkeypatch.delenv(ENV_SITE_NAME, raising=False)
+
+    run("--social-logins")
+
+    site = Site.objects.get(pk=settings.SITE_ID)
+    assert site.domain == long_domain
+    assert site.name == long_domain[:max_length]
+
+
+def test_social_logins_truncates_configured_site_name_to_max_length(
+    settings, monkeypatch
+):
+    max_length = Site._meta.get_field("name").max_length
+    long_name = "T" * (max_length + 10)
+    monkeypatch.setenv(ENV_SITE_DOMAIN, "app.example.org")
+    monkeypatch.setenv(ENV_SITE_NAME, long_name)
+
+    run("--social-logins")
+
+    site = Site.objects.get(pk=settings.SITE_ID)
+    assert site.name == long_name[:max_length]
+
+
 def test_social_logins_keeps_existing_site_when_domain_not_configured(
     settings, monkeypatch
 ):
