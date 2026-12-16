@@ -7,6 +7,7 @@ credentials configured in the cluster.
 """
 
 from ._admin import AdminAccount, ensure_admin_superuser
+from ._social import SocialLoginResult, ensure_social_logins
 from ._staff_group import (
     STAFF_GROUP_NAME,
     StaffGroupResult,
@@ -16,7 +17,9 @@ from ._staff_group import (
 __all__ = [
     "AdminAccount",
     "STAFF_GROUP_NAME",
+    "SocialLoginResult",
     "StaffGroupResult",
     "ensure_admin_superuser",
+    "ensure_social_logins",
     "ensure_staff_user_group",
 ]
