@@ -30,42 +30,36 @@ class TimeFrameQuerySet(models.QuerySet):
         )
 
     def covering_interval(
-            self,
-            valid_from: datetime | None = None,
-            valid_to: datetime | None = None,
+        self,
+        valid_from: datetime | None = None,
+        valid_to: datetime | None = None,
     ) -> "TimeFrameQuerySet":
         """The frames that contain the entire requested interval."""
         qs = (
             self.filter(valid_from__isnull=True)
             if valid_from is None
-            else self.filter(
-                Q(valid_from__isnull=True)
-                | Q(valid_from__lte=valid_from)
-            )
+            else self.filter(Q(valid_from__isnull=True) | Q(valid_from__lte=valid_from))
         )
 
         return (
             qs.filter(valid_to__isnull=True)
             if valid_to is None
-            else qs.filter(
-                Q(valid_to__isnull=True)
-                | Q(valid_to__gte=valid_to)
-            )
+            else qs.filter(Q(valid_to__isnull=True) | Q(valid_to__gte=valid_to))
         )
 
     def covers(
-            self,
-            valid_from: datetime | None = None,
-            valid_to: datetime | None = None,
-            timelines: Iterable[VirtualTimeline | int] = (),
+        self,
+        valid_from: datetime | None = None,
+        valid_to: datetime | None = None,
+        timelines: Iterable[VirtualTimeline | int] = (),
     ) -> bool:
         """Check continuous interval coverage on all requested timelines."""
         timelines = list(timelines)
 
         if not timelines:
-            return self.filter(
-                timelines__isnull=True
-            )._covers_interval(valid_from, valid_to)
+            return self.filter(timelines__isnull=True)._covers_interval(
+                valid_from, valid_to
+            )
 
         return all(
             self.on_timeline(timeline)._covers_interval(valid_from, valid_to)
@@ -73,9 +67,9 @@ class TimeFrameQuerySet(models.QuerySet):
         )
 
     def _covers_interval(
-            self,
-            valid_from: datetime | None,
-            valid_to: datetime | None,
+        self,
+        valid_from: datetime | None,
+        valid_to: datetime | None,
     ) -> bool:
         """Check whether consecutive or overlapping frames cover an interval."""
         periods = self.order_by(

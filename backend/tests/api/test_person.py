@@ -108,7 +108,7 @@ def test_create_with_membership_success(
         ),
     )
 
-    assert response.status_code == 201
+    assert response.status_code == 201, response.json()
 
     person = Person.objects.get(pk=response.json()["id"])
     period = person.membership_periods.get()

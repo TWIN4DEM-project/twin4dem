@@ -171,14 +171,6 @@ class PersonCreateSerializer(PersonSerializer):
             OfficeHoldingCreateSerializer,
         )
 
-        self._create_satellites(
-            person,
-            membership_periods,
-            "member_of",
-            "member_of",
-            PartyMembershipCreateSerializer,
-        )
-
         return person
 
     def _create_satellites(

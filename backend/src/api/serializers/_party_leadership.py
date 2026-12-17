@@ -1,4 +1,3 @@
-
 from common.models import (
     PartyLeadership,
     PartyLeadershipStint,
