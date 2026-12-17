@@ -1,3 +1,5 @@
+"""Django ORM persistence backend for completed simulation steps."""
+
 from __future__ import annotations
 
 from django.db import transaction
@@ -7,6 +9,7 @@ from common.models import (
     PathSubmodelInfo,
     Simulation,
     SimulationLogEntry,
+    SimulationStep,
     SimulationSubmodelLogEntry,
     SubmodelType,
     VbarSubmodelInfo,
@@ -36,42 +39,54 @@ class DjangoSimulationPersistence(SimulationPersistence):
     def persist_step(self, payload: SimulationStepResult | dict) -> None:
         """Store a completed step's submodel results and advance ``current_step``.
 
+        Requires the corresponding :class:`SimulationStep` row to have been
+        persisted before step execution.
+
         :param payload: Completed step DTO or camelCase dict representation.
         :raises ValueError: If ``payload`` has no submodel results or lacks
             a cabinet path result.
+        :raises SimulationStep.DoesNotExist: If no ``SimulationStep`` exists
+            for ``(simulation_id, step_no)``.
         """
         step_result = self._coerce_input_arg(payload)
         if not step_result.results:
             raise ValueError("simulation step has no submodel results to persist")
-
         with transaction.atomic():
-            simulation = Simulation.objects.select_for_update().get(
-                pk=step_result.simulation_id
+            self._save_step_outcome(step_result)
+
+    def _save_step_outcome(self, step_result: SimulationStepResult) -> None:
+        simulation = Simulation.objects.select_for_update().get(
+            pk=step_result.simulation_id
+        )
+        step = SimulationStep.objects.get(
+            simulation=simulation, step_no=step_result.step_no
+        )
+        simulation.current_step = step_result.step_no
+        simulation.save(update_fields=["current_step"])
+        log_entry = self._create_log_entry(step, step_result)
+        self._create_submodel_entries(log_entry, step_result.results)
+
+    def _create_log_entry(
+        self, step: SimulationStep, step_result: SimulationStepResult
+    ) -> SimulationLogEntry:
+        final_result = step_result.results[-1]
+        return SimulationLogEntry.objects.create(
+            step=step,
+            approved=final_result.approved,
+            last_decision_type=_SUBMODEL_TYPE_MAP[final_result.type],
+            aggrandisement_path=self._get_aggrandisement_path(step_result),
+        )
+
+    def _create_submodel_entries(
+        self, log_entry: SimulationLogEntry, results: list
+    ) -> None:
+        for result in results:
+            SimulationSubmodelLogEntry.objects.create(
+                log_entry=log_entry,
+                submodel_type=_SUBMODEL_TYPE_MAP[result.type],
+                approved=result.approved,
+                additional_info=self._build_submodel_info(result),
             )
-            simulation.current_step = step_result.step_no
-            simulation.save(update_fields=["current_step"])
-
-            final_result = step_result.results[-1]
-            last_decision_type = _SUBMODEL_TYPE_MAP[final_result.type]
-            aggrandisement_path = self._get_aggrandisement_path(step_result)
-
-            log_entry = SimulationLogEntry.objects.create(
-                simulation=simulation,
-                step_no=step_result.step_no,
-                approved=final_result.approved,
-                last_decision_type=last_decision_type,
-                aggrandisement_path=aggrandisement_path,
-                valid_at=step_result.valid_at,
-            )
-
-            for result in step_result.results:
-                info = self._build_submodel_info(result)
-                SimulationSubmodelLogEntry.objects.create(
-                    log_entry=log_entry,
-                    submodel_type=_SUBMODEL_TYPE_MAP[result.type],
-                    approved=result.approved,
-                    additional_info=info,
-                )
 
     @staticmethod
     def _get_aggrandisement_path(step_result: SimulationStepResult) -> str | None:

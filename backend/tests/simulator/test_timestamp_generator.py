@@ -1,18 +1,19 @@
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from itertools import islice
 
 import pytest
 from django.test import override_settings
 
-from common.models import Simulation, SimulationLogEntry
+from common.models import Simulation, SimulationStep
 from simulator.timestamps import (
     FixedDeltaTimestampGenerator,
     StepTimestampGenerator,
     get_step_timestamp_generator,
 )
 
-ANCHOR_TS = datetime(2024, 1, 15, 9, 0, tzinfo=UTC)
+ANCHOR_DATE = date(2024, 1, 15)
+ANCHOR_TS = datetime.combine(ANCHOR_DATE, time.min, tzinfo=UTC)
 ONE_DAY = timedelta(days=1)
 
 
@@ -22,17 +23,18 @@ class _StubTimestampGenerator(StepTimestampGenerator):
         self._offset = 0
 
     def __next__(self) -> datetime:
-        ts = self._simulation.valid_at + timedelta(
-            minutes=self._start_step + self._offset
+        base = datetime.combine(
+            self._simulation.simulation_start_date, time.min, tzinfo=UTC
         )
+        ts = base + timedelta(minutes=self._start_step + self._offset)
         self._offset += 1
         return ts
 
 
 @pytest.fixture
 def anchored_simulation(simulation):
-    simulation.valid_at = ANCHOR_TS
-    simulation.save(update_fields=["valid_at"])
+    simulation.simulation_start_date = ANCHOR_DATE
+    simulation.save(update_fields=["simulation_start_date"])
     return simulation
 
 
@@ -48,7 +50,7 @@ def test_step_timestamp_generator_is_abstract(anchored_simulation):
         StepTimestampGenerator(anchored_simulation)
 
 
-def test_fixed_delta_generator_anchors_step_one_on_simulation_valid_at(
+def test_fixed_delta_generator_anchors_step_one_on_simulation_start_date(
     anchored_simulation,
 ):
     generator = FixedDeltaTimestampGenerator(
@@ -84,13 +86,14 @@ def test_fixed_delta_generator_yields_advancing_timestamps_across_next_calls(
     ]
 
 
-def test_fixed_delta_generator_continues_from_latest_logged_step(anchored_simulation):
-    first_logged = ANCHOR_TS + timedelta(hours=12)
-    SimulationLogEntry.objects.create(
+def test_fixed_delta_generator_continues_from_latest_simulation_step(
+    anchored_simulation,
+):
+    first_step_ts = ANCHOR_TS + timedelta(hours=12)
+    SimulationStep.objects.create(
         simulation=anchored_simulation,
         step_no=1,
-        approved=True,
-        valid_at=first_logged,
+        simulation_timestamp=first_step_ts,
     )
     generator = FixedDeltaTimestampGenerator(
         anchored_simulation, start_step=2, time_delta=ONE_DAY
@@ -98,7 +101,7 @@ def test_fixed_delta_generator_continues_from_latest_logged_step(anchored_simula
 
     result = list(islice(generator, 2))
 
-    assert result == [first_logged + ONE_DAY, first_logged + 2 * ONE_DAY]
+    assert result == [first_step_ts + ONE_DAY, first_step_ts + 2 * ONE_DAY]
 
 
 def test_fixed_delta_generator_consecutive_calls_match_batch(anchored_simulation):
@@ -118,26 +121,19 @@ def test_fixed_delta_generator_consecutive_calls_match_batch(anchored_simulation
                 anchored_simulation, start_step=step_no, time_delta=ONE_DAY
             )
         )
-        SimulationLogEntry.objects.create(
+        SimulationStep.objects.create(
             simulation=anchored_simulation,
             step_no=step_no,
-            approved=True,
-            valid_at=ts,
+            simulation_timestamp=ts,
         )
         step_by_step.append(ts)
 
     assert step_by_step == batch
 
 
-def test_fixed_delta_generator_falls_back_when_prior_logs_lack_valid_at(
+def test_fixed_delta_generator_falls_back_when_no_prior_steps_exist(
     anchored_simulation,
 ):
-    SimulationLogEntry.objects.create(
-        simulation=anchored_simulation,
-        step_no=1,
-        approved=True,
-        valid_at=None,
-    )
     generator = FixedDeltaTimestampGenerator(
         anchored_simulation, start_step=3, time_delta=ONE_DAY
     )
@@ -162,6 +158,19 @@ def test_get_step_timestamp_generator_resolves_configured_class(anchored_simulat
     STEP_TIMESTAMP_GENERATOR="tests.simulator.test_timestamp_generator._StubTimestampGenerator"
 )
 def test_get_step_timestamp_generator_swaps_via_settings(anchored_simulation):
+    generator = get_step_timestamp_generator(anchored_simulation, start_step=1)
+
+    assert isinstance(generator, _StubTimestampGenerator)
+    assert next(generator) == ANCHOR_TS + timedelta(minutes=1)
+
+
+def test_get_step_timestamp_generator_prefers_simulation_override(
+    anchored_simulation,
+):
+    anchored_simulation.timestamp_generator = (
+        "tests.simulator.test_timestamp_generator._StubTimestampGenerator"
+    )
+
     generator = get_step_timestamp_generator(anchored_simulation, start_step=1)
 
     assert isinstance(generator, _StubTimestampGenerator)
