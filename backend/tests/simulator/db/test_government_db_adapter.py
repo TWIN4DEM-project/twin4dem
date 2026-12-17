@@ -243,3 +243,23 @@ def test_is_deterministic_across_repeated_conversions(sut, world_simulation, dt)
         (m.id, m.belief.o_i, m.W) for m in gov_second.ministers
     ]
     assert gov_first.network == gov_second.network
+
+
+def test_ignores_non_voting_and_non_full_office_spans(
+    sut, world_simulation, default_country, make_institution, add_office_span, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
+    ).delete()
+    cab = make_institution(
+        InstitutionBranch.EXECUTIVE, "filtered-cab", size=2, valid_from=(2020,)
+    )
+    pm = add_office_span(cab, "PM", is_head=True, valid_from=(2020,))
+    add_office_span(cab, "Sec1", can_vote=False, valid_from=(2020,))
+    add_office_span(
+        cab, "Sec2", can_vote=False, is_full_member=False, valid_from=(2020,)
+    )
+
+    gov = sut.convert(world_simulation.id, step_no=1, valid_at=dt(2022))
+
+    assert {m.id for m in gov.ministers} == {pm.person.id, -1}

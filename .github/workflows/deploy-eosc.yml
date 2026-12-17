@@ -1,0 +1,132 @@
+name: Deploy to EOSC
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Published twin4dem Docker image tag to deploy (e.g. 0.4.1)'
+        required: true
+        default: '0.4.1'
+        type: string
+      chart_version:
+        description: 'twin4dem Helm chart version in GHCR (e.g. 0.4.2)'
+        required: true
+        default: '0.4.2'
+        type: string
+      run_migrations:
+        description: 'Run Django database migrations before rollout'
+        required: true
+        default: true
+        type: boolean
+      reset_db:
+        description: 'Destructive: drop all database tables before migrating (requires run_migrations)'
+        required: true
+        default: false
+        type: boolean
+      hydrate_db:
+        description: 'Hydrate the database with accounts, social logins and seed data'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deploy-eosc
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Helm Deploy (${{ inputs.image_tag }})
+    runs-on: ubuntu-latest
+    environment: eosc
+    steps:
+      - name: Checkout workflow scripts
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/workflows
+
+      - name: Validate deployment inputs
+        id: validate
+        shell: bash
+        env:
+          INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+          INPUT_CHART_VERSION: ${{ inputs.chart_version }}
+          INPUT_RUN_MIGRATIONS: ${{ inputs.run_migrations }}
+          INPUT_RESET_DB: ${{ inputs.reset_db }}
+        run: bash .github/workflows/validate-eosc-inputs.sh
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v5
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify target Docker image and Helm chart exist in GHCR
+        shell: bash
+        env:
+          HELM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_REF: ${{ steps.validate.outputs.image_ref }}
+          CHART_VERSION: ${{ inputs.chart_version }}
+        run: bash .github/workflows/verify-eosc-artifacts.sh
+
+      - name: Configure EOSC kubeconfig and decode values.eosc.yml
+        shell: bash
+        env:
+          EOSC_SERVER: ${{ secrets.EOSC_SERVER }}
+          EOSC_NAMESPACE: ${{ secrets.EOSC_NAMESPACE }}
+          EOSC_DEPLOY_TOKEN: ${{ secrets.EOSC_DEPLOY_TOKEN }}
+          VALUES_EOSC_YAML: ${{ secrets.VALUES_EOSC_YAML }}
+        run: bash .github/workflows/configure-eosc-kubeconfig.sh
+
+      - name: Sync environment credentials to EOSC Secret
+        shell: bash
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kubeconfig
+          EOSC_NAMESPACE: ${{ secrets.EOSC_NAMESPACE }}
+          EOSC_SECRET_NAME: ${{ vars.EOSC_SECRET_NAME }}
+          HYDRATE_DB: ${{ inputs.hydrate_db }}
+          TWIN4DEM_BACKEND_ADMIN_PASSWORD: ${{ secrets.TWIN4DEM_BACKEND_ADMIN_PASSWORD }}
+          TWIN4DEM_BACKEND_ADMIN_USERNAME: ${{ vars.TWIN4DEM_BACKEND_ADMIN_USERNAME }}
+          TWIN4DEM_BACKEND_ADMIN_EMAIL: ${{ vars.TWIN4DEM_BACKEND_ADMIN_EMAIL }}
+          TWIN4DEM_BACKEND_SITE_DOMAIN: ${{ vars.TWIN4DEM_BACKEND_SITE_DOMAIN }}
+          TWIN4DEM_BACKEND_SITE_NAME: ${{ vars.TWIN4DEM_BACKEND_SITE_NAME }}
+          TWIN4DEM_BACKEND_GOOGLE_CLIENT_ID: ${{ secrets.TWIN4DEM_BACKEND_GOOGLE_CLIENT_ID || vars.TWIN4DEM_BACKEND_GOOGLE_CLIENT_ID }}
+          TWIN4DEM_BACKEND_GOOGLE_CLIENT_SECRET: ${{ secrets.TWIN4DEM_BACKEND_GOOGLE_CLIENT_SECRET }}
+          TWIN4DEM_BACKEND_MICROSOFT_CLIENT_ID: ${{ secrets.TWIN4DEM_BACKEND_MICROSOFT_CLIENT_ID || vars.TWIN4DEM_BACKEND_MICROSOFT_CLIENT_ID }}
+          TWIN4DEM_BACKEND_MICROSOFT_CLIENT_SECRET: ${{ secrets.TWIN4DEM_BACKEND_MICROSOFT_CLIENT_SECRET }}
+          TWIN4DEM_BACKEND_MICROSOFT_TENANT: ${{ secrets.TWIN4DEM_BACKEND_MICROSOFT_TENANT || vars.TWIN4DEM_BACKEND_MICROSOFT_TENANT }}
+          TWIN4DEM_BACKEND_AUTO_SEED: ${{ vars.TWIN4DEM_BACKEND_AUTO_SEED }}
+          TWIN4DEM_BACKEND_FIXTURE_PATH: ${{ vars.TWIN4DEM_BACKEND_FIXTURE_PATH }}
+        run: bash .github/workflows/sync-eosc-secret.sh
+
+      - name: Deploy twin4dem to EOSC via Helm
+        shell: bash
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kubeconfig
+          EOSC_NAMESPACE: ${{ secrets.EOSC_NAMESPACE }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          CHART_VERSION: ${{ inputs.chart_version }}
+          RUN_MIGRATIONS: ${{ inputs.run_migrations }}
+          RESET_DB: ${{ inputs.reset_db }}
+          HYDRATE_DB: ${{ inputs.hydrate_db }}
+        run: bash .github/workflows/helm-deploy-eosc.sh
+
+      - name: Verify rollout status
+        shell: bash
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kubeconfig
+          EOSC_NAMESPACE: ${{ secrets.EOSC_NAMESPACE }}
+        run: bash .github/workflows/verify-eosc-rollout.sh
+
+      - name: Clean up temporary credentials
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/kubeconfig" "${RUNNER_TEMP}/values.eosc.yml"

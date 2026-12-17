@@ -57,7 +57,6 @@ from .timeline import (
     VirtualTimeline,
 )
 
-
 __all__ = (
     "Minister",
     "MinisterLink",

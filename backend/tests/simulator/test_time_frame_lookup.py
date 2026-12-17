@@ -13,7 +13,6 @@ from simulator.timeframes import (
 )
 from tests.common.models.timeline.stub_app.models import StubSubject, StubTimeFrame
 
-
 pytestmark = pytest.mark.django_db
 
 

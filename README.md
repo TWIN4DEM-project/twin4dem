@@ -9,7 +9,7 @@ democratic backsliding and provide actionable solutions to policymakers, civil
 society, and technology providers.
 
 The digital twin is a Django + React application that uses WebSockets, Celery
-workers, Redis, RabbitMQ, and PostgreSQL.
+workers, Redis, and PostgreSQL.
 This guide helps you run the full stack locally using **Docker Compose** — no
 prior Docker experience required.
 
@@ -29,7 +29,7 @@ prior Docker experience required.
 │   ├── src/
 │   ├── assets/
 │   └── dist/
-├── docker-compose.common.yaml   # shared networks + db + redis + broker
+├── docker-compose.common.yaml   # shared networks + db + redis
 ├── docker-compose.dev.yaml      # development stack
 ├── docker-compose.prod.yaml     # production validation stack
 └── docker-bake.hcl              # production image build graph (frontend_prod, backend_prod)
@@ -44,7 +44,6 @@ To run the **backend + frontend + all required services** for development:
 ### 1. Install Docker Desktop
 
 https://www.docker.com/products/docker-desktop/
-
 
 ### 2. Configure SSH access to GitHub
 
@@ -73,13 +72,12 @@ docker compose -f docker-compose.dev.yaml up --build
 
 This will start:
 
-| Service    | Description                                  |
-| ---------- | -------------------------------------------- |
-| `frontend` | Vite dev server (hot reload, React + TS)     |
-| `backend`  | Django dev server + Celery worker (combined) |
-| `db`       | PostgreSQL 16                                |
-| `broker`   | RabbitMQ (Celery broker)                     |
-| `redis`    | Redis (Channels layer)                       |
+| Service    | Description                                    |
+|------------|------------------------------------------------|
+| `frontend` | Vite dev server (hot reload, React + TS)       |
+| `backend`  | Django dev server + Celery worker (combined)   |
+| `db`       | PostgreSQL 16                                  |
+| `redis`    | Redis (Channels layer + Celery broker/backend) |
 
 Once running:
 
@@ -89,7 +87,10 @@ Once running:
 Changes to backend or frontend code update automatically. You only need to open
 http://localhost:8000 in the browser.
 
-**Note**: you will need to set up an `admin` user account. This is done via the `createsuperuser` Django command, which you can run from the command line using `docker exec -it twin4dem-backend-dev uv run python src/manage.py createsuperuser`, or with `uv run python src/manage.py createsuperuser` from inside the backend Docker container.
+**Note**: you will need to set up an `admin` user account. This is done via the `createsuperuser` Django command, which
+you can run from the command line using
+`docker exec -it twin4dem-backend-dev uv run python src/manage.py createsuperuser`, or with
+`uv run python src/manage.py createsuperuser` from inside the backend Docker container.
 
 ---
 
@@ -147,7 +148,7 @@ The stack uses:
 - `frontend_prod` → prebuilt React bundle (`dist/`)
 - `backend_prod` → Daphne production ASGI server
 - Celery worker
-- PostgreSQL / Redis / RabbitMQ
+- PostgreSQL / Redis
 
 This is ideal for CI/CD and local validation.
 
@@ -164,11 +165,10 @@ This is ideal for CI/CD and local validation.
 
 ## 🟥 Backend (Django + Channels + Celery)
 
-- Django 5 ASGI application
+- Django 6 ASGI application
 - Channels for WebSockets
 - Celery for background tasks
-- Redis as channel layer
-- RabbitMQ as Celery AMQP broker
+- Redis as channel layer and Celery broker/result backend
 - PostgreSQL as primary database
 
 ## 🗄 PostgreSQL (`db`)
@@ -176,15 +176,11 @@ This is ideal for CI/CD and local validation.
 - Stores all persistent backend data
 - Exposed on port `5432`
 
-## ✉️ RabbitMQ (`broker`)
-
-- Handles Celery task distribution
-- Exposed on port `5672`
-
 ## ⚡ Redis (`redis`)
 
 - Channels layer backend
-- Also useful for caching or ephemeral data
+- Celery task broker and result backend
+- Exposed on port `6379`
 
 ---
 

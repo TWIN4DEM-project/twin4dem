@@ -7,7 +7,6 @@ from common.models import (
     InstitutionTimeFrame,
 )
 
-
 pytestmark = pytest.mark.django_db
 
 

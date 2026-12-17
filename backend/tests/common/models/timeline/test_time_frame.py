@@ -5,7 +5,6 @@ from django.db import IntegrityError, transaction
 
 from .stub_app.models import StubTimeFrame
 
-
 pytestmark = pytest.mark.django_db
 
 

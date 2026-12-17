@@ -9,13 +9,13 @@ from ..models import (
     PartyPosition,
     PartyPositionTimeFrame,
 )
+from ._scoping import scope_queryset_by_settings
 from ._timeframe import (
     CurrentSettingsInlineMixin,
     TimeFrameInlineAdminMixin,
     TimeFrameInlineFormSet,
     TimelineSelectionFormMixin,
 )
-
 
 FRAME_FIELDS = ("valid_from", "valid_to", "timeline_selection")
 
@@ -89,11 +89,9 @@ class PartyPositionInline(CurrentSettingsInlineMixin, admin.TabularInline):
             chambers = Institution.objects.filter(
                 kind__branch=InstitutionBranch.LEGISLATIVE
             )
-            if not request.user.is_superuser:
-                chambers = chambers.filter(
-                    kind__country__user_settings__user=request.user
-                )
-            kwargs["queryset"] = chambers
+            kwargs["queryset"] = scope_queryset_by_settings(
+                chambers, request, "kind__country__user_settings"
+            )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
@@ -104,14 +102,13 @@ class PartyAdmin(TimeFrameInlineAdminMixin, admin.ModelAdmin):
     inlines = [PartyPositionInline]
 
     def get_queryset(self, request):
-        qs = super().get_queryset(request)
-        if request.user.is_superuser:
-            return qs
-        return qs.filter(country__user_settings__user=request.user)
+        return scope_queryset_by_settings(
+            super().get_queryset(request), request, "country__user_settings"
+        )
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "country" and not request.user.is_superuser:
-            kwargs["queryset"] = Country.objects.filter(
-                user_settings__user=request.user
+        if db_field.name == "country":
+            kwargs["queryset"] = scope_queryset_by_settings(
+                Country.objects.all(), request, "user_settings"
             )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)

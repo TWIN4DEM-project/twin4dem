@@ -16,7 +16,6 @@ from api.viewsets import (
     timeline_router,
 )
 
-
 urlpatterns = format_suffix_patterns(
     [
         path("settings/", views.list_settings, name="list-settings"),

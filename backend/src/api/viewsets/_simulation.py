@@ -21,7 +21,6 @@ from api.serializers import (
     SimulationWithVoteStateSerializer,
 )
 
-
 BATCH_JSON_FILE_NAME = "batch.json"
 
 

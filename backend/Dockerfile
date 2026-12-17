@@ -65,10 +65,13 @@ CMD ["uv", "run", "--no-sync", "pytest", "-q"]
 FROM backend_base AS backend_prod
 WORKDIR /twin4dem/backend
 
-COPY backend/src ./src
-RUN uv sync --frozen --no-editable --no-dev --no-group notebooks
+ENV TWIN4DEM_BACKEND_DEBUG=False
 
-CMD ["uv", "run", "--no-sync", "celery", "worker", "-A", "twin4dem", "-l", "info"]
+COPY backend/src ./src
+RUN uv sync --frozen --no-dev --no-group notebooks && \
+    chgrp -R 0 /twin4dem && chmod -R g+rX /twin4dem
+
+CMD ["celery", "-A", "twin4dem", "worker", "-l", "info"]
 
 # ------------------------------------------------------------
 # web backend prod build stage – django + frontend dist
@@ -82,7 +85,8 @@ COPY assets ../assets
 COPY --from=frontend_prod /opt/twin4dem/frontend ../assets/frontend/
 
 RUN uv run --no-sync python src/manage.py compilescss && \
-    uv run --no-sync python src/manage.py collectstatic --no-input
+    uv run --no-sync python src/manage.py collectstatic --no-input && \
+    chgrp -R 0 /twin4dem/assets && chmod -R g+rX /twin4dem/assets
 
 EXPOSE 8000
-CMD ["uv", "run", "--no-sync", "daphne", "twin4dem.asgi:application", "--bind", "0.0.0.0"]
+CMD ["daphne", "twin4dem.asgi:application", "--bind", "0.0.0.0"]

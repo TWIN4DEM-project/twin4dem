@@ -1,7 +1,6 @@
 import pytest
 from common.models import OfficeHolding, OfficeSpan
 
-
 pytestmark = pytest.mark.django_db
 
 
@@ -77,3 +76,40 @@ def test_person_can_hold_two_offices_simultaneously(test_person, cabinet, senat,
     )
 
     assert list(career.spans.order_by("valid_from")) == [minister, senator]
+
+
+def test_office_span_defaults_to_voting_full_member(test_person, cabinet):
+    career = OfficeHolding.objects.create(person=test_person)
+    actual = career.spans.occupy(career, institution=cabinet)
+
+    assert actual.can_vote is True
+    assert actual.is_full_member is True
+
+
+@pytest.mark.parametrize(
+    "can_vote,is_full_member",
+    [(False, True), (True, False), (False, False)],
+)
+def test_office_span_stores_explicit_voting_and_membership_flags(
+    test_person, cabinet, can_vote, is_full_member
+):
+    career = OfficeHolding.objects.create(person=test_person)
+    actual = career.spans.occupy(
+        career,
+        institution=cabinet,
+        can_vote=can_vote,
+        is_full_member=is_full_member,
+    )
+
+    actual.refresh_from_db()
+    assert (actual.can_vote, actual.is_full_member) == (can_vote, is_full_member)
+
+
+def test_office_span_accepts_120_character_role(test_person, cabinet):
+    career = OfficeHolding.objects.create(person=test_person)
+    long_role = "R" * 120
+
+    actual = career.spans.occupy(career, institution=cabinet, role=long_role)
+
+    actual.refresh_from_db()
+    assert actual.role == long_role

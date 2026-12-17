@@ -8,18 +8,38 @@ from pathlib import Path
 
 from django_vite import DjangoViteConfig
 from twin4dem.auth.policy import normalize_allowed_email_domains
+from twin4dem.config import build_redis_url
+from twin4dem.config import parse_bool_env
+from twin4dem.config import parse_csv_env
+from twin4dem.config import parse_path_env
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
-SECRET_KEY = "django-insecure-5v5lw%466qj#e3v^1qw49j7e0kmszoxxk#!o1)_bxon@bhuarh"
-DEBUG = True
+_DEV_INSECURE_SECRET_KEY = (
+    "django-insecure-5v5lw%466qj#e3v^1qw49j7e0kmszoxxk#!o1)_bxon@bhuarh"
+)
+SECRET_KEY = os.getenv("TWIN4DEM_BACKEND_SECRET_KEY") or _DEV_INSECURE_SECRET_KEY
+DEBUG = parse_bool_env("TWIN4DEM_BACKEND_DEBUG", default=False)
 
-CSRF_TRUSTED_ORIGINS = ["http://localhost:8000"]
-ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+CSRF_TRUSTED_ORIGINS = parse_csv_env(
+    "TWIN4DEM_BACKEND_CSRF_TRUSTED_ORIGINS",
+    fallback=("http://localhost:8000",),
+)
+ALLOWED_HOSTS = parse_csv_env(
+    "TWIN4DEM_BACKEND_ALLOWED_HOSTS",
+    fallback=("localhost", "127.0.0.1"),
+)
+
+SECURE_PROXY_SSL = parse_bool_env("TWIN4DEM_BACKEND_SECURE_PROXY", default=False)
+if SECURE_PROXY_SSL:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 # Application definition
 INSTALLED_APPS = [
     "daphne",
+    "servestatic",
     "django.contrib.postgres",
     "twin4dem.apps.Twin4DemAdminConfig",
     "django.contrib.auth",
@@ -44,6 +64,7 @@ INSTALLED_APPS = [
 SITE_ID = 1
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "servestatic.middleware.ServeStaticMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -77,6 +98,11 @@ STEP_TIMESTAMP_GENERATOR = "simulator.timestamps.FixedDeltaTimestampGenerator"
 STEP_TIME_DELTA = timedelta(days=1)
 TIME_FRAME_LOOKUP_STRATEGY = "simulator.timeframes.MostRecentPastTimeFrameLookup"
 TIME_FRAME_SUBJECT_LOOKUP_STRATEGY = "simulator.timeframes.MostRecentPastSubjectLookup"
+AUTO_SEED = parse_bool_env("TWIN4DEM_BACKEND_AUTO_SEED", default=False)
+AUTO_SEED_FIXTURE_PATH = parse_path_env(
+    "TWIN4DEM_BACKEND_FIXTURE_PATH",
+    fallback=BASE_DIR / "common" / "fixtures" / "baseline.json.gz",
+)
 
 # API
 REST_FRAMEWORK = {
@@ -86,6 +112,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "LIST_SERIALIZER_ERRORS_AS_DICT": False,
 }
 
 # Database
@@ -126,7 +153,10 @@ LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 ACCOUNT_SIGNUP_FIELDS = ["email*", "username*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "optional"
-ACCOUNT_DEFAULT_HTTP_PROTOCOL = "http"
+ACCOUNT_DEFAULT_HTTP_PROTOCOL = os.getenv(
+    "TWIN4DEM_BACKEND_HTTP_PROTOCOL",
+    "https" if SECURE_PROXY_SSL else "http",
+)
 ACCOUNT_ALLOWED_EMAIL_DOMAINS = normalize_allowed_email_domains(
     os.getenv("TWIN4DEM_ALLOWED_EMAIL_DOMAINS", "").split(",")
 )
@@ -152,12 +182,7 @@ STATICFILES_FINDERS = [
 SASS_PROCESSOR_ROOT = STATIC_ROOT / "scss"
 
 # Vite
-VITE_DEV_MODE = str(os.getenv("TWIN4DEM_BACKEND_VITE_DEV_MODE", True)).lower() in {
-    "y",
-    "yes",
-    "true",
-    "1",
-}
+VITE_DEV_MODE = parse_bool_env("TWIN4DEM_BACKEND_VITE_DEV_MODE", default=True)
 DJANGO_VITE = {
     "default": DjangoViteConfig(
         dev_mode=VITE_DEV_MODE,
@@ -166,25 +191,45 @@ DJANGO_VITE = {
     )
 }
 
-# Channels
+# Redis
 REDIS_HOST = os.getenv("TWIN4DEM_BACKEND_REDIS_HOST", "localhost")
 REDIS_PORT = int(os.getenv("TWIN4DEM_BACKEND_REDIS_PORT", 6379))
+REDIS_PASS = os.getenv("TWIN4DEM_BACKEND_REDIS_PASS", "")
+REDIS_SCHEME = os.getenv("TWIN4DEM_BACKEND_REDIS_SCHEME", "redis")
+REDIS_BASE_URL = build_redis_url(
+    REDIS_HOST, REDIS_PORT, password=REDIS_PASS, scheme=REDIS_SCHEME
+)
+
+# Channels
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [(REDIS_HOST, REDIS_PORT)],
+            "hosts": [
+                {
+                    "address": build_redis_url(
+                        REDIS_HOST,
+                        REDIS_PORT,
+                        password=REDIS_PASS,
+                        db=0,
+                        scheme=REDIS_SCHEME,
+                    ),
+                    "socket_timeout": None,
+                }
+            ],
         },
     },
 }
 
 # Celery
-CELERY_USER = os.getenv("TWIN4DEM_BACKEND_CELERY_USER", "twin4dem")
-CELERY_PASS = os.getenv("TWIN4DEM_BACKEND_CELERY_PASS", "twin4dem")
-CELERY_HOST = os.getenv("TWIN4DEM_BACKEND_CELERY_HOST", "localhost")
-CELERY_PORT = int(os.getenv("TWIN4DEM_BACKEND_CELERY_PORT", 5672))
-CELERY_BROKER_URL = f"amqp://{CELERY_USER}:{CELERY_PASS}@{CELERY_HOST}:{CELERY_PORT}//"
-CELERY_RESULT_BACKEND = "rpc://"
+CELERY_BROKER_URL = build_redis_url(
+    REDIS_HOST, REDIS_PORT, password=REDIS_PASS, db=1, scheme=REDIS_SCHEME
+)
+CELERY_RESULT_BACKEND = build_redis_url(
+    REDIS_HOST, REDIS_PORT, password=REDIS_PASS, db=2, scheme=REDIS_SCHEME
+)
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_RESULT_EXPIRES = int(os.getenv("TWIN4DEM_BACKEND_CELERY_RESULT_EXPIRES", 86400))
 
 # Logging
 LOGGING = {
@@ -197,6 +242,6 @@ LOGGING = {
         "console": {"class": "logging.StreamHandler", "formatter": "timestamped"},
     },
     "loggers": {
-        "common.management": {"handlers": ["console"], "level": "INFO"},
+        "common": {"handlers": ["console"], "level": "INFO"},
     },
 }

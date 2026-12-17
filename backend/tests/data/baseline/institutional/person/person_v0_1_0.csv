@@ -1,0 +1,5 @@
+person_id,name,country_id,district,influence,dob,dod,source_system,record_updated_at
+dddddddd-dddd-4ddd-8ddd-ddddddddddd1,Alice Prime,c9b317fe-337d-52f1-8ea3-cf68f07d6418,Paris (75),,1970-01-01,,test,2026-12-10T00:00:00+01:00
+dddddddd-dddd-4ddd-8ddd-ddddddddddd2,Bob Minister,c9b317fe-337d-52f1-8ea3-cf68f07d6418,Nord (59),,1975-02-02,,test,2026-12-10T00:00:00+01:00
+dddddddd-dddd-4ddd-8ddd-ddddddddddd3,Chloe Secretary,c9b317fe-337d-52f1-8ea3-cf68f07d6418,Lyon (69),,1980-03-03,,test,2026-12-10T00:00:00+01:00
+dddddddd-dddd-4ddd-8ddd-ddddddddddd4,Dan Deputy,c9b317fe-337d-52f1-8ea3-cf68f07d6418,Gironde (33),,1968-04-04,,test,2026-12-10T00:00:00+01:00

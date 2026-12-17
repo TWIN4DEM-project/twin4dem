@@ -207,9 +207,11 @@ class OfficeSpanResolver:
             ``institution.size`` hold active spans or more than one person has
             ``is_head=True``.
         """
-        frames = OfficeSpan.objects.filter(institution=institution).select_related(
-            "subject__person"
-        )
+        frames = OfficeSpan.objects.filter(
+            institution=institution,
+            can_vote=True,
+            is_full_member=True,
+        ).select_related("subject__person")
         spans = list(
             get_time_frame_lookup(self._simulation.timeline_id, frames)(at).covering(at)
         )

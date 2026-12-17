@@ -10,7 +10,6 @@ from ..config import (
     CouncilConfig,
 )
 
-
 MODEL_REGISTRY: Dict[str, Type[BaseModel]] = {
     "GovernmentConfig": GovernmentConfig,
     "MinisterConfig": MinisterConfig,

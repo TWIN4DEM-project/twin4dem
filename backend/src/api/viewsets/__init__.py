@@ -10,7 +10,6 @@ from ._person import router as person_router
 from ._simulation import router as simulation_router
 from ._virtual_timeline import router as timeline_router
 
-
 __all__ = [
     "country_router",
     "institution_router",

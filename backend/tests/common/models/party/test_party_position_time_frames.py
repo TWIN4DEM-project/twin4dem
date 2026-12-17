@@ -8,7 +8,6 @@ from common.models import (
     party_position_at,
 )
 
-
 pytestmark = pytest.mark.django_db
 
 

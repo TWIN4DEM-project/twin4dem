@@ -17,7 +17,6 @@ from common.dto._result import (
 )
 from common.dto._event import StepFinishedEvent
 
-
 __all__ = [
     "AggrandisementUnitPath",
     "SubmodelType",

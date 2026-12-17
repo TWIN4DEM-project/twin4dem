@@ -3,7 +3,6 @@ from django.core.exceptions import ValidationError
 
 from .stub_app.models import StubSubject, StubTimeFrame
 
-
 pytestmark = pytest.mark.django_db
 
 

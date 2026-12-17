@@ -5,7 +5,6 @@ from ._parliament import ParliamentConfig
 from ._judge import JudgeConfig
 from ._council import CouncilConfig
 
-
 __all__ = [
     "GovernmentConfig",
     "MinisterConfig",

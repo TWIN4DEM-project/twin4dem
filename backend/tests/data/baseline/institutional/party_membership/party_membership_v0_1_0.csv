@@ -1,0 +1,3 @@
+party_membership_id,person_id,political_party_id,valid_from,valid_to,source_system,record_updated_at
+eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1,dddddddd-dddd-4ddd-8ddd-ddddddddddd1,aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1,2015-01-01,,test,2026-12-11T00:00:00+01:00
+eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2,dddddddd-dddd-4ddd-8ddd-ddddddddddd2,1ce7a624-c752-561b-b5b5-f6ea710b4127,2002-06-01,2007-05-17,test,2026-12-11T00:00:00+01:00

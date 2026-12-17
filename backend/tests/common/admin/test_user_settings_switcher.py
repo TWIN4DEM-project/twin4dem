@@ -8,7 +8,6 @@ from django.urls import reverse
 
 from common.models import UserSettings
 
-
 pytestmark = [pytest.mark.django_db, pytest.mark.urls("tests.common.admin.urls")]
 
 ADMIN_PAGES = ["admin:index", "admin:common_usersettings_changelist"]

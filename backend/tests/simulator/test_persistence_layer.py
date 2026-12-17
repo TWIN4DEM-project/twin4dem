@@ -20,7 +20,6 @@ from common.models import (
 )
 from simulator.persistence import DjangoSimulationPersistence
 
-
 START_DATE = datetime(2024, 2, 16, 1, 4, 5, 1)
 END_DATE = datetime(2026, 1, 31, 10, 14, 15, 129)
 STEP_VALID_AT = datetime(2024, 5, 1, 12, 0, tzinfo=UTC)
