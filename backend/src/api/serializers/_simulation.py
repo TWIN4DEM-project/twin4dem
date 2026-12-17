@@ -77,16 +77,26 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
             self._cached_logs = cache
         if obj.pk not in cache:
             cache[obj.pk] = (
-                obj.log.order_by("-step_no").prefetch_related("submodels").first()
+                SimulationLogEntry.objects.filter(step__simulation=obj)
+                .select_related("step")
+                .prefetch_related("submodels")
+                .order_by("-step__step_no")
+                .first()
             )
         return cache[obj.pk]
 
     def get_params(self, obj: Simulation):
+        """Resolve branch parameters at the latest logged step or start date.
+
+        :param obj: Simulation instance being serialized.
+        :returns: Ordered branch parameter payloads for the active snapshot.
+        """
         log_entry = self._latest_log(obj)
         if log_entry is None:
             return SimulationSnapshotResolver(obj).resolve()
         return SimulationSnapshotResolver(obj).resolve(
-            step_no=log_entry.step_no, valid_at=log_entry.valid_at
+            step_no=log_entry.step.step_no,
+            simulation_timestamp=log_entry.step.simulation_timestamp,
         )
 
     @staticmethod

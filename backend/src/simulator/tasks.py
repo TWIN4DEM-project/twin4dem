@@ -1,34 +1,28 @@
+"""Celery tasks orchestrating simulation step persistence and execution."""
+
 import asyncio
 from datetime import UTC, datetime
 import importlib
 
 from asgiref.sync import async_to_sync
-from celery import shared_task, chain
+from celery import chain, shared_task
 from channels.layers import get_channel_layer
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
-from pydantic import BaseModel, ConfigDict
-from pydantic.alias_generators import to_camel
 
-from common.dto import SimulationStepResult, StepFinishedEvent
-from common.models import Simulation
+from common.dto import SimulationStepResult, StepFinishedEvent, StepStartPayload
+from common.models import Simulation, SimulationStep
 from .adapters import AdapterFactory
 from .timestamps import get_step_timestamp_generator
 
 _FIRST_STEP_INDEX = 0
 
 
-class _StepStartPayload(BaseModel):
-    model_config = ConfigDict(
-        validate_by_alias=True, validate_by_name=True, alias_generator=to_camel
-    )
-    valid_at: datetime | None = None
-
-
 def _parse_step_valid_at(data: dict | None) -> datetime | None:
     if not data:
         return None
-    payload = _StepStartPayload.model_validate(data)
+    payload = StepStartPayload.model_validate(data)
     if payload.valid_at is None:
         return None
     if settings.USE_TZ and timezone.is_naive(payload.valid_at):
@@ -36,26 +30,60 @@ def _parse_step_valid_at(data: dict | None) -> datetime | None:
     return payload.valid_at
 
 
-def _apply_initial_valid_at(simulation: Simulation, data: dict | None) -> None:
-    if simulation.current_step != _FIRST_STEP_INDEX:
+def _apply_initial_start_date(
+    simulation: Simulation, valid_at: datetime | None
+) -> None:
+    if simulation.current_step != _FIRST_STEP_INDEX or valid_at is None:
         return
-    valid_at = _parse_step_valid_at(data)
-    if valid_at is None:
-        return
-    simulation.valid_at = valid_at
-    simulation.save(update_fields=["valid_at"])
+    simulation.simulation_start_date = valid_at.date()
+    simulation.save(update_fields=["simulation_start_date"])
 
 
-def _build_step_workflow(
-    channel_name: str,
-    simulation_id: int,
+def _ensure_step(
+    simulation: Simulation,
     step_no: int,
-    valid_at: datetime,
-):
+    simulation_timestamp: datetime,
+) -> SimulationStep:
+    step, _ = SimulationStep.objects.get_or_create(
+        simulation=simulation,
+        step_no=step_no,
+        defaults={"simulation_timestamp": simulation_timestamp},
+    )
+    return step
+
+
+def _create_steps(
+    simulation: Simulation, step_count: int, initial_ts: datetime | None
+) -> list[SimulationStep]:
+    next_step = simulation.current_step + 1
+    steps: list[SimulationStep] = []
+    if simulation.current_step == _FIRST_STEP_INDEX and initial_ts is not None:
+        steps.append(_ensure_step(simulation, next_step, initial_ts))
+        next_step += 1
+        step_count -= 1
+    if step_count <= 0:
+        return steps
+    timestamps = get_step_timestamp_generator(simulation, start_step=next_step)
+    steps.extend(
+        _ensure_step(simulation, step_no, next(timestamps))
+        for step_no in range(next_step, next_step + step_count)
+    )
+    return steps
+
+
+def _prepare_simulation_steps(
+    simulation_id: int, step_count: int, initial_ts: datetime | None
+) -> list[SimulationStep]:
+    with transaction.atomic():
+        simulation = Simulation.objects.select_for_update().get(pk=simulation_id)
+        _apply_initial_start_date(simulation, initial_ts)
+        return _create_steps(simulation, step_count, initial_ts)
+
+
+def _build_step_workflow(channel_name: str, simulation_id: int, step_no: int):
     step_input = SimulationStepResult(
         step_no=step_no,
         simulation_id=simulation_id,
-        valid_at=valid_at,
         results=[],
     ).model_dump(mode="json", by_alias=True)
     return chain(
@@ -65,6 +93,14 @@ def _build_step_workflow(
 
 
 def send_sync(layer, channel_name, data):
+    """Send an event dictionary to a Channels layer from sync or async code.
+
+    :param layer: Django Channels layer instance.
+    :param channel_name: Destination channel identifier.
+    :param data: JSON-serializable event payload.
+    :returns: Scheduled ``asyncio.Task`` when called inside a running loop,
+        otherwise ``None``.
+    """
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -75,6 +111,10 @@ def send_sync(layer, channel_name, data):
 
 
 def get_adapter_factory() -> AdapterFactory:
+    """Instantiate the adapter factory configured by ``settings.ADAPTER_FACTORY``.
+
+    :returns: An :class:`AdapterFactory` instance.
+    """
     fqcn = getattr(settings, "ADAPTER_FACTORY")
     last_dot_idx = fqcn.rindex(".")
     module_name = fqcn[:last_dot_idx]
@@ -86,49 +126,49 @@ def get_adapter_factory() -> AdapterFactory:
 
 @shared_task(pydantic=True)
 def send_result_to_channel(step_result: SimulationStepResult, channel_name: str):
+    """Emit a ``step.finished`` event carrying ``step_result`` to a channel.
+
+    :param step_result: Completed step results DTO.
+    :param channel_name: WebSocket consumer channel name.
+    :returns: Result of :func:`send_sync`.
+    """
     layer = get_channel_layer()
     finished_event = StepFinishedEvent(payload=step_result)
     serialized_event = finished_event.model_dump(mode="json", by_alias=True)
-
     send_sync(layer, channel_name, serialized_event)
 
 
 @shared_task(pydantic=True)
 def subsequent_submodel(step_result: SimulationStepResult):
+    """Execute the follow-up parliament or court submodel for an approved step.
+
+    :param step_result: Step payload containing the executive submodel outcome.
+    :returns: Serialized :class:`SimulationStepResult` with the follow-up result
+        appended.
+    """
     path = step_result.results[0].path
     factory = get_adapter_factory()
-    if path == "decree":
-        adapter = factory.new_council_adapter()
-    else:
-        adapter = factory.new_parliament_adapter()
-
-    submodel = adapter.convert(
-        step_result.simulation_id,
-        step_no=step_result.step_no,
-        valid_at=step_result.valid_at,
+    adapter = (
+        factory.new_council_adapter()
+        if path == "decree"
+        else factory.new_parliament_adapter()
     )
-    result = submodel.step()
-    step_result.results.append(result)
-
+    submodel = adapter.convert(step_result.simulation_id, step_no=step_result.step_no)
+    step_result.results.append(submodel.step())
     return step_result.model_dump(mode="json", by_alias=True)
 
 
 @shared_task(bind=True, pydantic=True)
 def decide_and_dispatch(self, step_result: SimulationStepResult, channel_name: str):
-    """
-    Canvas-friendly conditional branching.
+    """Branch the Celery canvas after the executive submodel decision.
 
-    This task replaces itself in the current canvas with either:
-    - subsequent_submodel -> send_result_to_channel   (if approved), or
-    - send_result_to_channel                          (if not approved)
-    in order to ensure the proper submodel (or none) follow the executive
-    sub-model's decision - as documented in the Toy Model v2.
+    Replaces itself in the canvas with either ``subsequent_submodel ->
+    send_result_to_channel`` when approved, or ``send_result_to_channel`` alone
+    when rejected.
 
-    :param step_result: represents the result of the executive sub-model and is
-        used as an input for deciding whether another sub-model is needed to
-        assess the aggrandisement unit.
-    :param channel_name: the name of the Django channel where the websocket
-        router is listening
+    :param step_result: Result of the executive submodel step.
+    :param channel_name: WebSocket consumer channel listening for completion.
+    :returns: Result of replacing the current task with the chosen workflow.
     """
     previous_step_result_json = step_result.model_dump(mode="json", by_alias=True)
     if step_result.results[-1].approved:
@@ -138,20 +178,23 @@ def decide_and_dispatch(self, step_result: SimulationStepResult, channel_name: s
         )
     else:
         workflow = send_result_to_channel.s(previous_step_result_json, channel_name)
-
     return self.replace(workflow)
 
 
 @shared_task(pydantic=True)
 def executive_submodel(step_result: SimulationStepResult):
+    """Run the executive cabinet submodel for the given simulation step.
+
+    :param step_result: Step input DTO identifying ``simulation_id`` and
+        ``step_no``.
+    :returns: Serialized :class:`SimulationStepResult` with the cabinet decision
+        appended.
+    """
     factory = get_adapter_factory()
     gov = factory.new_government_adapter().convert(
-        step_result.simulation_id,
-        step_no=step_result.step_no,
-        valid_at=step_result.valid_at,
+        step_result.simulation_id, step_no=step_result.step_no
     )
-    cabinet_result = gov.step()
-    step_result.results.append(cabinet_result)
+    step_result.results.append(gov.step())
     return step_result.model_dump(mode="json", by_alias=True)
 
 
@@ -159,12 +202,26 @@ def executive_submodel(step_result: SimulationStepResult):
 def run_simulation(
     channel_name: str, simulation_id: int, step_count: int = 1, data=None
 ):
-    simulation = Simulation.objects.get(pk=int(simulation_id))
-    _apply_initial_valid_at(simulation, data)
-    next_step = simulation.current_step + 1
-    timestamps = get_step_timestamp_generator(simulation, start_step=next_step)
+    """Persist requested simulation steps and dispatch their execution chain.
+
+    .. note::
+        Steps are committed inside an atomic transaction before scheduling the
+        Celery chain so worker tasks always resolve a persisted
+        :class:`SimulationStep` from the database.
+
+    :param channel_name: WebSocket consumer channel receiving step events.
+    :param simulation_id: Target simulation primary key.
+    :param step_count: Number of consecutive steps to schedule. Defaults to
+        ``1``.
+    :param data: Optional WebSocket start payload (e.g., ``validAt`` override
+        for step 1). Defaults to ``None``.
+    :raises ValidationError: If ``data`` contains an invalid ``validAt`` value.
+    """
+    initial_ts = _parse_step_valid_at(data)
+    steps = _prepare_simulation_steps(int(simulation_id), step_count, initial_ts)
     workflows = [
-        _build_step_workflow(channel_name, simulation_id, step_no, next(timestamps))
-        for step_no in range(next_step, next_step + step_count)
+        _build_step_workflow(channel_name, int(simulation_id), step.step_no)
+        for step in steps
     ]
-    chain(*workflows).apply_async()
+    if workflows:
+        chain(*workflows).apply_async()

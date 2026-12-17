@@ -1,4 +1,4 @@
-from .runtime import Simulation
+from .runtime import Simulation, SimulationStep
 from .activity import (
     AggrandisementPathType,
     PathSubmodelInfo,
@@ -46,6 +46,7 @@ from .timeline import (
 
 __all__ = (
     "Simulation",
+    "SimulationStep",
     "SimulationLogEntry",
     "SimulationSubmodelLogEntry",
     "SubmodelLogEntryInfoBase",

@@ -1,10 +1,13 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from common.models import (
-    SubmodelType,
-    SimulationLogEntry,
-    SimulationSubmodelLogEntry,
     PathSubmodelInfo,
+    SimulationLogEntry,
+    SimulationStep,
+    SimulationSubmodelLogEntry,
+    SubmodelType,
 )
 
 
@@ -20,10 +23,14 @@ def additional_info(request):
 def simulation_log(request, log_simulation, log_simulation_type, additional_info):
     n = getattr(request, "param", 1)
     for step_no in range(1, n + 1):
-        log = SimulationLogEntry.objects.create(
+        step = SimulationStep.objects.create(
             simulation=log_simulation,
-            approved=False,
             step_no=step_no,
+            simulation_timestamp=datetime(2026, 1, step_no, tzinfo=UTC),
+        )
+        log = SimulationLogEntry.objects.create(
+            step=step,
+            approved=False,
         )
         for submodel_type, result in additional_info.items():
             n = len(result.votes)

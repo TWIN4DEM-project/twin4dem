@@ -1,8 +1,10 @@
-from datetime import datetime, timedelta
+"""Fixed-interval step timestamp generator anchored on simulation steps."""
+
+from datetime import UTC, datetime, time, timedelta
 
 from django.conf import settings
 
-from common.models import Simulation, SimulationLogEntry
+from common.models import Simulation, SimulationStep
 
 from ._base import StepTimestampGenerator
 
@@ -12,11 +14,13 @@ _FIRST_STEP_NO = 1
 class FixedDeltaTimestampGenerator(StepTimestampGenerator):
     """Advance evaluation timestamps by a fixed interval per step.
 
-    Step 1 anchors on ``Simulation.valid_at``. Later steps anchor on the
-    latest persisted ``SimulationLogEntry.valid_at`` preceding ``start_step``
-    (falling back to ``Simulation.valid_at`` offset by step index when
-    earlier logs have no timestamp), keeping multi-step batches and repeated
-    single-step calls aligned without mutable cursor state.
+    .. note::
+        Step 1 anchors on midnight UTC of ``Simulation.simulation_start_date``.
+        Later steps anchor on the latest persisted
+        ``SimulationStep.simulation_timestamp`` preceding ``start_step``
+        (falling back to ``simulation_start_date`` offset by step index when
+        no prior step exists), keeping multi-step batches and repeated
+        single-step calls aligned without mutable cursor state.
 
     :param simulation: Simulation instance providing timeline context.
     :param start_step: 1-based step number for the first yielded timestamp.
@@ -46,22 +50,26 @@ class FixedDeltaTimestampGenerator(StepTimestampGenerator):
         self._current += self._time_delta
         return current
 
+    def _default_start_timestamp(self) -> datetime:
+        return datetime.combine(
+            self._simulation.simulation_start_date, time.min, tzinfo=UTC
+        )
+
     def _resolve_start_timestamp(self) -> datetime:
         if self._start_step <= _FIRST_STEP_NO:
-            return self._simulation.valid_at
-        last_log = self._latest_logged_step()
-        if last_log is None:
+            return self._default_start_timestamp()
+        last_step = self._latest_step()
+        if last_step is None:
             offset = self._start_step - _FIRST_STEP_NO
-            return self._simulation.valid_at + offset * self._time_delta
-        step_gap = self._start_step - last_log.step_no
-        return last_log.valid_at + step_gap * self._time_delta
+            return self._default_start_timestamp() + offset * self._time_delta
+        step_gap = self._start_step - last_step.step_no
+        return last_step.simulation_timestamp + step_gap * self._time_delta
 
-    def _latest_logged_step(self) -> SimulationLogEntry | None:
+    def _latest_step(self) -> SimulationStep | None:
         return (
-            SimulationLogEntry.objects.filter(
+            SimulationStep.objects.filter(
                 simulation=self._simulation,
                 step_no__lt=self._start_step,
-                valid_at__isnull=False,
             )
             .order_by("-step_no")
             .first()

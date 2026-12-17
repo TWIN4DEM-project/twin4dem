@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -68,8 +68,8 @@ def test_resolve_uses_person_ids_and_names_for_active_office_spans(
         InstitutionBranch.EXECUTIVE, "cab", size=3, valid_from=(2020,)
     )
     pm = add_office_span(cab, "Alice PM", is_head=True, valid_from=(2020,))
-    world_simulation.valid_at = datetime(2022, 1, 1, tzinfo=UTC)
-    world_simulation.save(update_fields=["valid_at"])
+    world_simulation.simulation_start_date = date(2022, 1, 1)
+    world_simulation.save(update_fields=["simulation_start_date"])
 
     cabinet = _branch_map(SimulationSnapshotResolver(world_simulation).resolve())[
         "cabinet"
@@ -82,7 +82,11 @@ def test_resolve_uses_person_ids_and_names_for_active_office_spans(
 
 
 def test_resolve_tracks_latest_logged_step_timestamp_and_ids(
-    world_simulation, default_country, make_institution, add_office_span
+    world_simulation,
+    step_factory,
+    default_country,
+    make_institution,
+    add_office_span,
 ):
     Institution.objects.filter(
         kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
@@ -99,12 +103,13 @@ def test_resolve_tracks_latest_logged_step_timestamp_and_ids(
     )
     p1 = add_office_span(cab1, "Early PM", is_head=True, valid_from=(2020,))
     p2 = add_office_span(cab2, "Late PM", is_head=True, valid_from=(2023,))
+    step = step_factory(
+        step_no=2, simulation_timestamp=datetime(2024, 1, 1, tzinfo=UTC)
+    )
     SimulationLogEntry.objects.create(
-        simulation=world_simulation,
-        step_no=2,
+        step=step,
         approved=True,
         last_decision_type=SubmodelType.EXECUTIVE,
-        valid_at=datetime(2024, 1, 1, tzinfo=UTC),
     )
 
     cabinet = _branch_map(SimulationSnapshotResolver(world_simulation).resolve())[
@@ -117,20 +122,20 @@ def test_resolve_tracks_latest_logged_step_timestamp_and_ids(
     assert p2.person.id in by_id
 
 
-def test_resolve_agent_ids_match_db_adapters_for_step(world_simulation, dt):
-    at = dt(2022)
+def test_resolve_agent_ids_match_db_adapters_for_step(
+    world_simulation, step_factory, dt
+):
+    step = step_factory(step_no=3, simulation_timestamp=dt(2022))
     SimulationLogEntry.objects.create(
-        simulation=world_simulation,
-        step_no=3,
+        step=step,
         approved=True,
         last_decision_type=SubmodelType.EXECUTIVE,
-        valid_at=at,
     )
 
     params = _branch_map(SimulationSnapshotResolver(world_simulation).resolve())
-    gov = GovernmentDbAdapter().convert(world_simulation.id, step_no=3, valid_at=at)
-    parl = ParliamentDbAdapter().convert(world_simulation.id, step_no=3, valid_at=at)
-    council = CouncilDbAdapter().convert(world_simulation.id, step_no=3, valid_at=at)
+    gov = GovernmentDbAdapter().convert(world_simulation.id, step_no=3)
+    parl = ParliamentDbAdapter().convert(world_simulation.id, step_no=3)
+    council = CouncilDbAdapter().convert(world_simulation.id, step_no=3)
 
     assert [m["id"] for m in params["cabinet"]["ministers"]] == [
         m.id for m in gov.ministers
@@ -141,6 +146,32 @@ def test_resolve_agent_ids_match_db_adapters_for_step(world_simulation, dt):
     assert [j["id"] for j in params["court"]["judges"]] == [
         j.id for j in council.judges
     ]
+
+
+def test_resolve_uses_step_timestamp_when_step_no_is_given(
+    world_simulation, step_factory, default_country, make_institution, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
+    ).delete()
+    make_institution(
+        InstitutionBranch.EXECUTIVE,
+        "early-cab",
+        size=2,
+        valid_from=(2020,),
+        valid_to=(2023,),
+    )
+    make_institution(
+        InstitutionBranch.EXECUTIVE, "late-cab", size=3, valid_from=(2023,)
+    )
+    step_factory(step_no=1, simulation_timestamp=dt(2021))
+    step_factory(step_no=2, simulation_timestamp=dt(2024))
+
+    params = _branch_map(
+        SimulationSnapshotResolver(world_simulation).resolve(step_no=2)
+    )
+
+    assert params["cabinet"]["label"] == "late-cab"
 
 
 def test_resolve_minister_and_court_networks_are_symmetric(world_simulation):
@@ -168,8 +199,8 @@ def test_resolve_maps_independent_party_position_to_opposition(
     add_party_position(
         "Swing", PartyPositionType.INDEPENDENT, chamber=chamber, valid_from=(2020,)
     )
-    world_simulation.valid_at = datetime(2022, 1, 1, tzinfo=UTC)
-    world_simulation.save(update_fields=["valid_at"])
+    world_simulation.simulation_start_date = date(2022, 1, 1)
+    world_simulation.save(update_fields=["simulation_start_date"])
 
     params = _branch_map(SimulationSnapshotResolver(world_simulation).resolve())
     swing_mps = [
@@ -195,7 +226,7 @@ def test_resolve_still_resolves_executive_and_judiciary_without_legislative_kind
     assert set(params) == {"cabinet", "court"}
 
 
-def test_resolve_accepts_explicit_step_and_valid_at_overrides(
+def test_resolve_accepts_explicit_step_and_simulation_timestamp_overrides(
     world_simulation, default_country, make_institution, add_office_span, dt
 ):
     Institution.objects.filter(
@@ -208,8 +239,34 @@ def test_resolve_accepts_explicit_step_and_valid_at_overrides(
 
     params = _branch_map(
         SimulationSnapshotResolver(world_simulation).resolve(
-            step_no=5, valid_at=dt(2022)
+            step_no=5, simulation_timestamp=dt(2022)
         )
     )
 
     assert pm.person.id in {m["id"] for m in params["cabinet"]["ministers"]}
+
+
+def test_resolve_accepts_simulation_timestamp_override_without_step_no(
+    world_simulation, default_country, make_institution, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
+    ).delete()
+    make_institution(
+        InstitutionBranch.EXECUTIVE,
+        "early-cab",
+        size=2,
+        valid_from=(2020,),
+        valid_to=(2023,),
+    )
+    make_institution(
+        InstitutionBranch.EXECUTIVE, "late-cab", size=3, valid_from=(2023,)
+    )
+
+    params = _branch_map(
+        SimulationSnapshotResolver(world_simulation).resolve(
+            simulation_timestamp=dt(2024)
+        )
+    )
+
+    assert params["cabinet"]["label"] == "late-cab"

@@ -1,9 +1,12 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from common.models import (
     PathSubmodelInfo,
     Simulation,
     SimulationLogEntry,
+    SimulationStep,
     SimulationSubmodelLogEntry,
     SubmodelType,
     VbarSubmodelInfo,
@@ -12,6 +15,7 @@ from common.models import (
 # world.json: country 1; pk 42 is free for ad-hoc simulations
 TEST_SIMULATION_ID = 42
 COUNTRY_ID = 1
+DEFAULT_STEP_TS = datetime(2022, 1, 1, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -25,6 +29,21 @@ def world_simulation(test_settings) -> Simulation:
 
 
 @pytest.fixture
+def step_factory(world_simulation):
+    def _make(
+        step_no: int = 1,
+        simulation_timestamp: datetime = DEFAULT_STEP_TS,
+    ) -> SimulationStep:
+        return SimulationStep.objects.create(
+            simulation=world_simulation,
+            step_no=step_no,
+            simulation_timestamp=simulation_timestamp,
+        )
+
+    return _make
+
+
+@pytest.fixture
 def votes(request) -> dict[str, int]:
     return getattr(request, "param", {"-1": 1, "-2": 0})
 
@@ -35,11 +54,13 @@ def submodel_type(request) -> SubmodelType:
 
 
 @pytest.fixture
-def previous_votes(world_simulation, submodel_type, aggrandisement_path, votes):
+def previous_votes(
+    step_factory, submodel_type, aggrandisement_path, votes
+) -> dict[str, int]:
+    step = step_factory(step_no=1, simulation_timestamp=DEFAULT_STEP_TS)
     log_entry = SimulationLogEntry.objects.create(
-        simulation=world_simulation,
+        step=step,
         approved=True,
-        step_no=1,
         last_decision_type=submodel_type,
         aggrandisement_path=aggrandisement_path,
     )

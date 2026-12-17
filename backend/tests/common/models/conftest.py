@@ -1,4 +1,4 @@
-from datetime import datetime, UTC
+from datetime import date
 
 import pytest
 
@@ -47,5 +47,5 @@ def french_simulation(test_settings, france, default_timeline) -> Simulation:
         user_settings=test_settings,
         country=france,
         timeline=default_timeline,
-        valid_at=datetime(2021, 1, 1, tzinfo=UTC),
+        simulation_start_date=date(2021, 1, 1),
     )
