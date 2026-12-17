@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       image_tag:
-        description: 'Published twin4dem Docker image tag to deploy (e.g. 0.4.1)'
+        description: 'Published twin4dem Docker image tag to deploy (e.g. 0.8.0)'
         required: true
-        default: '0.4.1'
+        default: '0.8.0'
         type: string
       chart_version:
         description: 'twin4dem Helm chart version in GHCR (e.g. 0.4.2)'
