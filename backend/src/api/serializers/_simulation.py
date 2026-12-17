@@ -6,43 +6,14 @@ from rest_framework import serializers
 
 from api.serializers._base import LCCModelSerializer
 from common.models import (
-    CabinetPayload,
-    ChamberPayload,
-    CourtPayload,
     Simulation,
-    SimulationInstitution,
     SimulationLogEntry,
     PathSubmodelInfo,
     VbarSubmodelInfo,
     SubmodelType,
     AggrandisementUnit,
-    InstitutionPayload,
 )
-from ._executive import CabinetSerializer
-from ._judiciary import CourtSerializer
-from ._legislative import ParliamentSerializer
-
-
-class SimulationParamSerializer(serializers.Serializer):
-    _PAYLOAD_MAP: dict[
-        type[InstitutionPayload] | None, tuple[str, type[LCCModelSerializer]]
-    ] = {
-        CabinetPayload: ("cabinet", CabinetSerializer),
-        ChamberPayload: ("parliament", ParliamentSerializer),
-        CourtPayload: ("court", CourtSerializer),
-    }
-
-    def to_representation(self, instance: SimulationInstitution):
-        try:
-            type_name, serialize_cls = self._PAYLOAD_MAP[
-                instance.institution.payload_schema
-            ]
-            return {
-                "type": type_name,
-                type_name: serialize_cls(instance).data,
-            }
-        except KeyError as e:
-            raise NotImplementedError("Unsupported simulation param type") from e
+from simulator.db import SimulationSnapshotResolver
 
 
 class SimulationListSerializer(LCCModelSerializer):
@@ -95,15 +66,7 @@ class SimulationSerializer(SimulationListSerializer):
         )["max_step_no"]
 
     def get_params(self, obj: Simulation):
-        order = {
-            schema: idx
-            for idx, schema in enumerate(SimulationParamSerializer._PAYLOAD_MAP)
-        }
-        seats = sorted(
-            obj.institutions.all(),
-            key=lambda seat: order.get(seat.institution.payload_schema, len(order)),
-        )
-        return SimulationParamSerializer(seats, many=True).data
+        return SimulationSnapshotResolver(obj).resolve()
 
     def to_internal_value(self, data):
         return super().to_internal_value(data)
@@ -129,17 +92,28 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
         model = Simulation
         fields = SimulationSerializer.Meta.fields + ["results"]
 
+    def _latest_log(self, obj: Simulation) -> SimulationLogEntry | None:
+        cache = getattr(self, "_cached_logs", None)
+        if cache is None:
+            cache = {}
+            self._cached_logs = cache
+        if obj.pk not in cache:
+            cache[obj.pk] = (
+                obj.log.order_by("-step_no").prefetch_related("submodels").first()
+            )
+        return cache[obj.pk]
+
+    def get_params(self, obj: Simulation):
+        log_entry = self._latest_log(obj)
+        if log_entry is None:
+            return SimulationSnapshotResolver(obj).resolve()
+        return SimulationSnapshotResolver(obj).resolve(
+            step_no=log_entry.step_no, valid_at=log_entry.valid_at
+        )
+
     def _get_result(
         self, log_entry: SimulationLogEntry, submodel_type: SubmodelTypeLiteral
     ):
-        """
-        Helper function to extract the result structure from a submodel.
-
-        :param log_entry: The Simulation Log Entry to extract the results from.
-        :type log_entry: SimulationLogEntry
-        :param submodel_type: The type of results to extract from the Log Entry.
-        :type submodel_type: SubmodelTypeLiteral
-        """
         for submodel in log_entry.submodels.all():
             if submodel.submodel_type == submodel_type:
                 additional_info: VbarSubmodelInfo | PathSubmodelInfo = (
@@ -165,7 +139,7 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
                 return result
 
     def get_results(self, obj: Simulation):
-        log_entry = obj.log.order_by("-step_no").prefetch_related("submodels").first()
+        log_entry = self._latest_log(obj)
         if log_entry is None:
             return []
 

@@ -20,12 +20,22 @@ from common.models import (
     VbarSubmodelInfo,
 )
 from django.core.files.uploadedfile import SimpleUploadedFile, TemporaryUploadedFile
-from unittest.mock import patch
 
 from common.models import (
     AggrandisementBatch as AggrandisementBatchModel,
     AggrandisementUnit,
+    Institution,
+    Judge,
+    MemberOfParliament,
+    Minister,
+    OfficeHolding,
+    OfficeSpan,
     Party,
+    PartyPosition,
+    PartyPositionTimeFrame,
+    PartyPositionType,
+    Person,
+    SimulationInstitution,
 )
 
 
@@ -58,6 +68,19 @@ def test_post_success_basic_data(admin_client):
     assert "params" in data and len(data["params"]) == 3
 
 
+def test_post_does_not_create_static_runtime_rows(admin_client):
+    initial_institutions = Institution.objects.count()
+
+    response = admin_client.post("/api/v1/simulation/")
+
+    assert response.status_code == 201
+    assert Institution.objects.count() == initial_institutions
+    assert not SimulationInstitution.objects.exists()
+    assert not Minister.objects.exists()
+    assert not MemberOfParliament.objects.exists()
+    assert not Judge.objects.exists()
+
+
 def test_post_success_cabinet_is_created(admin_client):
     response = admin_client.post("/api/v1/simulation/")
 
@@ -66,12 +89,12 @@ def test_post_success_cabinet_is_created(admin_client):
     assert first_param["type"] == "cabinet"
     cabinet_settings = first_param["cabinet"]
     assert cabinet_settings["id"] == 1
-    assert cabinet_settings["label"] == "test_admin-simulation-000001-cabinet"
+    assert cabinet_settings["label"] == "Testland government"
     assert cabinet_settings["probabilityFor"] == 0.7
-    assert cabinet_settings["connectivityDegree"] == 2
+    assert cabinet_settings["connectivityDegree"] == 3
 
     ministers = cabinet_settings["ministers"]
-    assert 3 <= len(ministers) <= 9
+    assert len(ministers) == 15
     assert len([m for m in ministers if m["isPrimeMinister"]]) == 1
     pm = next(m for m in ministers if m["isPrimeMinister"])
     assert pm["influence"] == 1.0
@@ -86,7 +109,7 @@ def test_post_success_cabinet_is_created(admin_client):
         assert round(sum(m["weights"])) == 1, f"sum of weights of {m["id"]} != 1"
         if not m["isPrimeMinister"]:
             assert (
-                len(m["neighboursOut"]) <= 2
+                len(m["neighboursOut"]) <= 3
             ), f"minister {m["id"]} has invalid out-degree"
         for out_n in m["neighboursOut"]:
             assert m["id"] in minister_dict[out_n]["neighboursIn"]
@@ -107,7 +130,7 @@ def test_post_success_parliament_is_created(admin_client, admin_user):
     assert parliament_param["type"] == "parliament"
     parliament = parliament_param["parliament"]
     assert parliament["id"] == 2
-    assert parliament["label"] == "test_admin-simulation-000001-parliament"
+    assert parliament["label"] == "Testland parliament"
     assert parliament["majorityProbabilityFor"] == 0.42
     assert parliament["oppositionProbabilityFor"] == 0.8
     mps = parliament["members"]
@@ -134,7 +157,7 @@ def test_post_judiciary_is_created(admin_client, admin_user):
     assert court_param["type"] == "court"
     court = court_param["court"]
     assert court["id"] == 3
-    assert court["label"] == "test_admin-simulation-000001-court"
+    assert court["label"] == "Testland court"
     assert court["probabilityFor"] == 0.42
     judges = court["judges"]
     assert len(judges) == 5
@@ -617,24 +640,74 @@ class TestZipUploadGuard:
         assert response == batch_data
 
 
-def test_post_with_a_party_without_positions_treats_it_as_independent(
-    admin_client, admin_user
+def test_post_with_independent_party_position_treats_it_as_opposition(
+    admin_client, admin_user, dt
 ):
     country = UserSettings.objects.get(user=admin_user).countries.first()
-    Party.objects.create(country=country, label="swing")
+    PartyPosition.objects.filter(
+        party__country=country, position=PartyPositionType.OPPOSITION
+    ).delete()
+    swing = Party.objects.create(country=country, label="swing")
+    chamber = Institution.objects.get(pk=2)
+    pos = PartyPosition.objects.create(
+        party=swing, chamber=chamber, position=PartyPositionType.INDEPENDENT
+    )
+    PartyPositionTimeFrame.objects.create_for(pos, valid_from=dt(2020))
 
-    with patch(
-        "api.services._random_simulation.choice", side_effect=lambda seq: seq[-1]
-    ):
-        response = admin_client.post("/api/v1/simulation/")
+    response = admin_client.post("/api/v1/simulation/")
 
     parliament = response.json()["params"][1]["parliament"]
     swing_mps = [mp for mp in parliament["members"] if mp["partyLabel"] == "swing"]
     court = response.json()["params"][2]["court"]
+    swing_judges = [j for j in court["judges"] if j["partyLabel"] == "swing"]
 
-    assert swing_mps and all(mp["partyPosition"] == "independent" for mp in swing_mps)
-    assert all(judge["partyLabel"] == "swing" for judge in court["judges"])
-    assert all(judge["partyPosition"] == "independent" for judge in court["judges"])
+    assert swing_mps and all(mp["partyPosition"] == "opposition" for mp in swing_mps)
+    assert swing_judges and all(
+        judge["partyPosition"] == "opposition" for judge in swing_judges
+    )
+
+
+def test_get_simulation_historic_votes_align_with_dynamic_person_and_synthetic_ids(
+    admin_client, admin_user, dt
+):
+    user_settings = UserSettings.objects.get(user=admin_user)
+    country = user_settings.countries.first()
+    cabinet = Institution.objects.get(pk=1)
+    pm = Person.objects.create(name="Alice PM", country=country)
+    holding = OfficeHolding.objects.create(person=pm)
+    OfficeSpan.objects.create_for(
+        holding, institution=cabinet, is_head=True, valid_from=dt(2020)
+    )
+    sim = Simulation.objects.create(
+        user_settings=user_settings,
+        country=country,
+        timeline=user_settings.timelines.first(),
+        valid_at=dt(2022),
+        current_step=1,
+    )
+    log = SimulationLogEntry.objects.create(
+        simulation=sim,
+        step_no=1,
+        approved=True,
+        last_decision_type=SubmodelType.EXECUTIVE,
+        aggrandisement_path="decree",
+        valid_at=dt(2022),
+    )
+    SimulationSubmodelLogEntry.objects.create(
+        log_entry=log,
+        submodel_type=SubmodelType.EXECUTIVE,
+        approved=True,
+        additional_info=PathSubmodelInfo(votes={str(pm.id): 1, "-1": 0}, path="decree"),
+    )
+
+    response = admin_client.get(f"/api/v1/simulation/{sim.id}/?withHistoricVotes=true")
+
+    assert response.status_code == 200
+    data = response.json()
+    minister_ids = {str(m["id"]) for m in data["params"][0]["cabinet"]["ministers"]}
+    vote_keys = set(data["results"][0]["votes"])
+    assert str(pm.id) in minister_ids
+    assert vote_keys <= minister_ids
 
 
 def test_simulation_with_a_batch_reports_label_and_max_step_count(
