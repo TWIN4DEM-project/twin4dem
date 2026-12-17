@@ -1,0 +1,6 @@
+institution_id,name,branch,country_id,source_system,record_updated_at
+c74f80ba-f3c3-5668-8a81-4697ebae2719,President of the French Republic,executive,c9b317fe-337d-52f1-8ea3-cf68f07d6418,test,2026-10-20T00:00:00+02:00
+d1ca3cea-02e0-5078-a753-84cbd5bd6d1a,Council of Ministers of France (Cabinet),executive,c9b317fe-337d-52f1-8ea3-cf68f07d6418,test,2026-10-20T00:00:00+02:00
+3509534a-663c-5926-ac63-6541b299f704,National Assembly,legislative,c9b317fe-337d-52f1-8ea3-cf68f07d6418,test,2026-10-20T00:00:00+02:00
+2cc09a7c-98b1-5b9e-81c2-fff821633999,Constitutional Council of France,judicial,c9b317fe-337d-52f1-8ea3-cf68f07d6418,test,2026-10-20T00:00:00+02:00
+99999999-9999-4999-8999-999999999999,Orszaggyules,legislative,aecc590e-e19e-5601-86fc-82811478bd0c,test,2026-10-20T00:00:00+02:00

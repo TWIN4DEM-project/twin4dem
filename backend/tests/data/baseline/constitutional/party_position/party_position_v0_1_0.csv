@@ -1,0 +1,5 @@
+party_position_id,political_party_id,position,valid_from,valid_to,source_system,record_updated_at
+cccccccc-cccc-4ccc-8ccc-ccccccccccc1,aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1,opposition,2022-06-22,,test,2026-12-01T00:00:00+01:00
+cccccccc-cccc-4ccc-8ccc-ccccccccccc2,1ce7a624-c752-561b-b5b5-f6ea710b4127,majority,2002-05-06,2007-05-17,test,2026-12-01T00:00:00+01:00
+cccccccc-cccc-4ccc-8ccc-ccccccccccc3,aae2a8d7-4316-589c-8967-13af6dfcf65f,opposition,1997-06-12,2002-05-06,test,2026-12-01T00:00:00+01:00
+cccccccc-cccc-4ccc-8ccc-ccccccccccc4,bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1,majority,2010-05-29,,test,2026-12-01T00:00:00+01:00

@@ -1,0 +1,5 @@
+person_id,person_code,source,source_uid,an_uid,senate_matricule,match_type,first_name,last_name,dob,dob_source,dod_source,office_types
+dddddddd-dddd-4ddd-8ddd-ddddddddddd1,FR_AN_PA1,AN,PA1,PA1,,exact,Alice,Prime,1970-01-01,AN,,GOUVERNEMENT
+dddddddd-dddd-4ddd-8ddd-ddddddddddd2,FR_AN_PA2,AN,PA2,PA2,,exact,Bob,Minister,1975-02-02,AN,,ASSEMBLEE+GOUVERNEMENT
+dddddddd-dddd-4ddd-8ddd-ddddddddddd3,FR_AN_PA3,AN,PA3,PA3,,exact,Chloe,Secretary,1980-03-03,AN,,ASSEMBLEE+GOUVERNEMENT
+dddddddd-dddd-4ddd-8ddd-ddddddddddd4,FR_AN_PA4,AN,PA4,PA4,,exact,Dan,Deputy,1968-04-04,AN,,ASSEMBLEE
