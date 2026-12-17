@@ -49,7 +49,7 @@ def ensure_admin_superuser() -> AdminAccount:
         blank, because an unusable superuser would be worse than a failed
         deployment.
     """
-    username = _username()
+    username = admin_username()
     password = _password()
     with transaction.atomic():
         user, created = _get_or_create(username)
@@ -57,7 +57,14 @@ def ensure_admin_superuser() -> AdminAccount:
     return AdminAccount(username=user.username, created=created)
 
 
-def _username() -> str:
+def admin_username() -> str:
+    """Return the configured admin superuser username.
+
+    Reads ``TWIN4DEM_BACKEND_ADMIN_USERNAME`` and falls back to
+    :data:`DEFAULT_USERNAME` when unset or empty.
+
+    :returns: Username of the deployment admin account.
+    """
     return os.getenv(USERNAME_ENV) or DEFAULT_USERNAME
 
 
