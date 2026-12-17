@@ -3,26 +3,29 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
-from django.utils import timezone
+from django_pydantic_field import SchemaField
 
 from ..timeline import VirtualTimeline
 from ..world import (
     Country,
     UserSettings,
 )
+from ._defaults import default_simulation_start_date
+from ._generator_kwargs import FixedDeltaGeneratorKwargs
 
 _MIN_STEP_COUNT = 1
 _MIN_RETENTION_SENSITIVITY = 5.0
 _MIN_SUSCEPTIBILITY = 0.0
 _MAX_SUSCEPTIBILITY = 1.0
+_DEFAULT_TIMESTAMP_GENERATOR = "simulator.timestamps.FixedDeltaTimestampGenerator"
 
 
 class Simulation(models.Model):
     """Store a simulation's world context, timeline, and execution settings.
 
     Tracks the owning :class:`UserSettings`, simulated :class:`Country`,
-    :class:`VirtualTimeline`, start date, optional step-timestamp strategy, and
-    execution progress.
+    :class:`VirtualTimeline`, start date, step-timestamp generator strategy and
+    keyword arguments, and execution progress.
 
     :cvar Status: Allowed lifecycle states for a simulation run.
     """
@@ -42,9 +45,12 @@ class Simulation(models.Model):
     current_step = models.PositiveBigIntegerField(default=0)
     office_retention_sensitivity = models.FloatField(default=_MIN_RETENTION_SENSITIVITY)
     social_influence_susceptibility = models.FloatField(default=0.5)
-    simulation_start_date = models.DateField(default=timezone.localdate)
+    simulation_start_date = models.DateField(default=default_simulation_start_date)
     timestamp_generator = models.CharField(
-        max_length=255, null=True, blank=True, default=None
+        max_length=255, null=True, blank=True, default=_DEFAULT_TIMESTAMP_GENERATOR
+    )
+    timestamp_generator_kwargs = SchemaField(
+        schema=FixedDeltaGeneratorKwargs, null=True, blank=True, default=None
     )
     step_count = models.PositiveBigIntegerField(
         null=True,
