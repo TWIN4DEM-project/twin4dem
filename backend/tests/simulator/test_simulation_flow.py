@@ -14,6 +14,7 @@ from common.models import (
     Person,
     Simulation,
     SimulationLogEntry,
+    SimulationStep,
 )
 from simulator.db import GovernmentDbAdapter
 from simulator.db._adapter import CouncilDbAdapter, ParliamentDbAdapter
@@ -67,7 +68,13 @@ def test_step_by_step_simulation_persists_flow(load_simulation):
     )
     _configure_approving_cabinet(simulation, legislative_path_probability=1.0)
     persistence = get_simulation_persistence()
+    base_ts = datetime(2026, 1, 13, 0, 0, tzinfo=UTC)
     for step_no in range(1, 4):
+        step = SimulationStep.objects.create(
+            simulation=simulation,
+            step_no=step_no,
+            simulation_timestamp=base_ts + (step_no - 1) * settings.STEP_TIME_DELTA,
+        )
         step_input = SimulationStepResult(
             step_no=step_no, simulation_id=simulation.id, results=[]
         ).model_dump(mode="json", by_alias=True)
@@ -80,16 +87,15 @@ def test_step_by_step_simulation_persists_flow(load_simulation):
         simulation.refresh_from_db()
         assert simulation.current_step == step_no
         assert (
-            SimulationLogEntry.objects.filter(simulation=simulation).count() == step_no
+            SimulationLogEntry.objects.filter(step__simulation=simulation).count()
+            == step_no
         )
-        log_entry = SimulationLogEntry.objects.get(
-            simulation=simulation, step_no=step_no
-        )
+        log_entry = SimulationLogEntry.objects.get(step=step)
         assert log_entry.submodels.count() == len(step_result["results"])
 
 
 @pytest.mark.django_db
-def test_simulation_flow_persists_advancing_valid_at(load_simulation):
+def test_simulation_flow_persists_advancing_simulation_timestamps(load_simulation):
     simulation = load_simulation(
         "complete/legislative_simulation.json", simulation_id=1
     )
@@ -99,16 +105,17 @@ def test_simulation_flow_persists_advancing_valid_at(load_simulation):
     for step_input in _dispatch_steps(simulation, 3, anchor):
         _run_and_persist_step(step_input)
 
-    logged_timestamps = list(
-        SimulationLogEntry.objects.filter(simulation=simulation)
+    step_timestamps = list(
+        SimulationStep.objects.filter(simulation=simulation)
         .order_by("step_no")
-        .values_list("valid_at", flat=True)
+        .values_list("simulation_timestamp", flat=True)
     )
-    assert logged_timestamps == [
+    assert step_timestamps == [
         anchor,
         anchor + settings.STEP_TIME_DELTA,
         anchor + 2 * settings.STEP_TIME_DELTA,
     ]
+    assert SimulationLogEntry.objects.filter(step__simulation=simulation).count() == 3
 
 
 @pytest.fixture
@@ -157,16 +164,12 @@ def legislative_temporal_world(
 def test_temporal_transitions_update_cabinet_parliament_and_person_prev_votes(
     legislative_temporal_world,
 ):
-    sim, pm, leaving, day1, day2 = legislative_temporal_world
+    sim, pm, leaving, day1, _ = legislative_temporal_world
     in1, in2 = _dispatch_steps(sim, 2, datetime(*day1, tzinfo=UTC))
 
     step1 = _run_and_persist_step(in1)
-    gov_step2 = GovernmentDbAdapter().convert(
-        sim.id, step_no=2, valid_at=datetime(*day2, tzinfo=UTC)
-    )
-    parl_step2 = ParliamentDbAdapter().convert(
-        sim.id, step_no=2, valid_at=datetime(*day2, tzinfo=UTC)
-    )
+    gov_step2 = GovernmentDbAdapter().convert(sim.id, step_no=2)
+    parl_step2 = ParliamentDbAdapter().convert(sim.id, step_no=2)
     step2 = _run_and_persist_step(in2)
 
     assert set(step1["results"][0]["votes"]) == {str(pm.id), str(leaving.id)}
@@ -194,9 +197,7 @@ def test_decree_path_temporal_flow_tracks_court_person_prev_votes(
     in1, in2 = _dispatch_steps(temporal_simulation, 2, datetime(*day1, tzinfo=UTC))
 
     step1 = _run_and_persist_step(in1)
-    council_step2 = CouncilDbAdapter().convert(
-        temporal_simulation.id, step_no=2, valid_at=datetime(*day2, tzinfo=UTC)
-    )
+    council_step2 = CouncilDbAdapter().convert(temporal_simulation.id, step_no=2)
     step2 = _run_and_persist_step(in2)
 
     assert set(step1["results"][1]["votes"]) == {

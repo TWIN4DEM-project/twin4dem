@@ -1,5 +1,5 @@
-from datetime import UTC, datetime
-from unittest.mock import patch, call
+from datetime import UTC, date, datetime, time
+from unittest.mock import call, patch
 
 import pytest
 from celery import Task
@@ -7,7 +7,8 @@ from django.conf import settings
 from pydantic import ValidationError
 
 from common.dto import SimulationStepResult
-from simulator.tasks import run_simulation, executive_submodel, decide_and_dispatch
+from common.models import SimulationStep
+from simulator.tasks import decide_and_dispatch, executive_submodel, run_simulation
 
 TEST_CHANNEL = "test-channel"
 
@@ -19,41 +20,41 @@ def chain_mock():
 
 
 @pytest.mark.parametrize("current_step,step_count", [(1, 1), (3, 2), (7, 5)])
-def test_run_n_simulations_creates_expected_chains(
+def test_run_n_simulations_creates_steps_and_expected_chains(
     simulation, chain_mock, current_step, step_count
 ):
     simulation.current_step = current_step
     simulation.save()
+    base_ts = datetime.combine(simulation.simulation_start_date, time.min, tzinfo=UTC)
     expected_calls = []
-    for step_no in range(step_count):
-        next_step = simulation.current_step + step_no + 1
-        expected_ts = simulation.valid_at + (next_step - 1) * settings.STEP_TIME_DELTA
+    expected_timestamps = []
+    for offset in range(step_count):
+        next_step = simulation.current_step + offset + 1
+        expected_timestamps.append(base_ts + (next_step - 1) * settings.STEP_TIME_DELTA)
         step_input = SimulationStepResult(
             step_no=next_step,
             simulation_id=simulation.id,
-            valid_at=expected_ts,
             results=[],
         ).model_dump(mode="json", by_alias=True)
         expected_calls.append(
             call(executive_submodel.s(step_input), decide_and_dispatch.s(TEST_CHANNEL))
         )
-    expected_chain_calls = [chain_mock.return_value] * step_count
-    expected_calls.append(call(*expected_chain_calls))
+    expected_calls.append(call(*([chain_mock.return_value] * step_count)))
 
     run_simulation.delay(TEST_CHANNEL, simulation.id, step_count)
 
     assert chain_mock.call_args_list == expected_calls
+    persisted = list(
+        SimulationStep.objects.filter(simulation=simulation)
+        .order_by("step_no")
+        .values_list("simulation_timestamp", flat=True)
+    )
+    assert persisted == expected_timestamps
 
 
-def _dispatched_step_inputs(chain_mock) -> list[dict]:
-    return [
-        call_obj.args[0].args[0]
-        for call_obj in chain_mock.call_args_list
-        if call_obj.args and hasattr(call_obj.args[0], "args")
-    ]
-
-
-def test_run_simulation_records_valid_at_on_step_one(simulation, chain_mock):
+def test_run_simulation_records_start_date_and_step_timestamp_on_step_one(
+    simulation, chain_mock
+):
     simulation.current_step = 0
     simulation.save(update_fields=["current_step"])
     target_iso = "2020-03-15T10:00:00Z"
@@ -63,8 +64,9 @@ def test_run_simulation_records_valid_at_on_step_one(simulation, chain_mock):
     )
 
     simulation.refresh_from_db()
-    assert simulation.valid_at == datetime(2020, 3, 15, 10, 0, tzinfo=UTC)
-    assert _dispatched_step_inputs(chain_mock)[0]["validAt"] == target_iso
+    step = SimulationStep.objects.get(simulation=simulation, step_no=1)
+    assert simulation.simulation_start_date == date(2020, 3, 15)
+    assert step.simulation_timestamp == datetime(2020, 3, 15, 10, 0, tzinfo=UTC)
 
 
 def test_run_simulation_records_snake_case_valid_at_on_step_one(simulation, chain_mock):
@@ -76,7 +78,9 @@ def test_run_simulation_records_snake_case_valid_at_on_step_one(simulation, chai
     )
 
     simulation.refresh_from_db()
-    assert simulation.valid_at == datetime(2020, 3, 15, 10, 0, tzinfo=UTC)
+    step = SimulationStep.objects.get(simulation=simulation, step_no=1)
+    assert simulation.simulation_start_date == date(2020, 3, 15)
+    assert step.simulation_timestamp == datetime(2020, 3, 15, 10, 0, tzinfo=UTC)
 
 
 def test_run_simulation_normalizes_naive_valid_at_to_utc(simulation, chain_mock):
@@ -87,31 +91,53 @@ def test_run_simulation_normalizes_naive_valid_at_to_utc(simulation, chain_mock)
         TEST_CHANNEL, simulation.id, 1, data={"validAt": "2020-03-15T10:00:00"}
     )
 
-    simulation.refresh_from_db()
-    assert simulation.valid_at == datetime(2020, 3, 15, 10, 0, tzinfo=UTC)
+    step = SimulationStep.objects.get(simulation=simulation, step_no=1)
+    assert step.simulation_timestamp == datetime(2020, 3, 15, 10, 0, tzinfo=UTC)
+
+
+def test_run_simulation_multi_step_advances_from_step_one_valid_at(
+    simulation, chain_mock
+):
+    simulation.current_step = 0
+    simulation.save(update_fields=["current_step"])
+
+    run_simulation.delay(
+        TEST_CHANNEL, simulation.id, 2, data={"validAt": "2020-03-15T10:00:00Z"}
+    )
+
+    timestamps = list(
+        SimulationStep.objects.filter(simulation=simulation)
+        .order_by("step_no")
+        .values_list("simulation_timestamp", flat=True)
+    )
+    anchor = datetime(2020, 3, 15, 10, 0, tzinfo=UTC)
+    assert timestamps == [anchor, anchor + settings.STEP_TIME_DELTA]
 
 
 @pytest.mark.parametrize("data", [None, {"action": "step"}])
-def test_run_simulation_falls_back_to_existing_valid_at_when_omitted(
+def test_run_simulation_falls_back_to_start_date_when_omitted(
     simulation, chain_mock, data
 ):
     simulation.current_step = 0
-    original = datetime(2021, 7, 1, 8, 0, tzinfo=UTC)
-    simulation.valid_at = original
-    simulation.save(update_fields=["current_step", "valid_at"])
+    simulation.simulation_start_date = date(2021, 7, 1)
+    simulation.save(update_fields=["current_step", "simulation_start_date"])
 
     run_simulation.delay(TEST_CHANNEL, simulation.id, 1, data=data)
 
     simulation.refresh_from_db()
-    assert simulation.valid_at == original
-    assert _dispatched_step_inputs(chain_mock)[0]["validAt"] == "2021-07-01T08:00:00Z"
+    step = SimulationStep.objects.get(simulation=simulation, step_no=1)
+    assert simulation.simulation_start_date == date(2021, 7, 1)
+    assert step.simulation_timestamp == datetime(2021, 7, 1, 0, 0, tzinfo=UTC)
 
 
 def test_run_simulation_ignores_valid_at_after_step_one(simulation, chain_mock):
-    original = datetime(2021, 7, 1, 8, 0, tzinfo=UTC)
+    first_ts = datetime(2021, 7, 1, 8, 0, tzinfo=UTC)
     simulation.current_step = 1
-    simulation.valid_at = original
-    simulation.save(update_fields=["current_step", "valid_at"])
+    simulation.simulation_start_date = date(2021, 7, 1)
+    simulation.save(update_fields=["current_step", "simulation_start_date"])
+    SimulationStep.objects.create(
+        simulation=simulation, step_no=1, simulation_timestamp=first_ts
+    )
 
     run_simulation.delay(
         TEST_CHANNEL,
@@ -121,9 +147,21 @@ def test_run_simulation_ignores_valid_at_after_step_one(simulation, chain_mock):
     )
 
     simulation.refresh_from_db()
-    assert simulation.valid_at == original
-    expected = (original + settings.STEP_TIME_DELTA).isoformat().replace("+00:00", "Z")
-    assert _dispatched_step_inputs(chain_mock)[0]["validAt"] == expected
+    step_two = SimulationStep.objects.get(simulation=simulation, step_no=2)
+    assert simulation.simulation_start_date == date(2021, 7, 1)
+    assert step_two.simulation_timestamp == first_ts + settings.STEP_TIME_DELTA
+
+
+def test_run_simulation_reuses_existing_simulation_step(simulation, chain_mock):
+    existing_ts = datetime(2022, 2, 2, 12, 0, tzinfo=UTC)
+    SimulationStep.objects.create(
+        simulation=simulation, step_no=1, simulation_timestamp=existing_ts
+    )
+
+    run_simulation.delay(TEST_CHANNEL, simulation.id, 1)
+
+    step = SimulationStep.objects.get(simulation=simulation, step_no=1)
+    assert step.simulation_timestamp == existing_ts
 
 
 def test_run_simulation_rejects_invalid_valid_at(simulation, chain_mock):
@@ -134,3 +172,5 @@ def test_run_simulation_rejects_invalid_valid_at(simulation, chain_mock):
         run_simulation.delay(
             TEST_CHANNEL, simulation.id, 1, data={"validAt": "not-a-timestamp"}
         )
+
+    assert not SimulationStep.objects.filter(simulation=simulation).exists()

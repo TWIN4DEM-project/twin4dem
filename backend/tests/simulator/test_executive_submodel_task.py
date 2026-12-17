@@ -4,14 +4,19 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from common.dto import ExecutiveSubmodelResult, SimulationStepResult, SubmodelType
-from common.models import Institution
+from common.models import Institution, SimulationStep
 from simulator.tasks import executive_submodel
+
+DEFAULT_STEP_TS = datetime(2026, 1, 13, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture
 def simulation_input_param(simulation):
+    SimulationStep.objects.create(
+        simulation=simulation, step_no=1, simulation_timestamp=DEFAULT_STEP_TS
+    )
     return SimulationStepResult(
-        step_no=0, simulation_id=simulation.id, results=[]
+        step_no=1, simulation_id=simulation.id, results=[]
     ).model_dump()
 
 
@@ -57,16 +62,10 @@ def test_extreme_favorability_towards_aggrandisement(
 
 
 @pytest.fixture
-def step_valid_at(request):
-    return getattr(request, "param", None)
-
-
-@pytest.fixture
-def step_input(simulation, step_no, step_valid_at):
+def step_input(simulation, step_no):
     return SimulationStepResult(
         step_no=step_no,
         simulation_id=simulation.id,
-        valid_at=step_valid_at,
         results=[],
     ).model_dump()
 
@@ -87,17 +86,10 @@ def government_adapter_factory_mock():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("step_no", [1, 9])
-@pytest.mark.parametrize(
-    "step_valid_at",
-    [None, datetime(2024, 5, 1, 12, 0, tzinfo=UTC)],
-    indirect=True,
-)
-def test_executive_submodel_forwards_step_no_and_valid_at(
-    simulation, step_no, step_valid_at, step_input, government_adapter_factory_mock
+def test_executive_submodel_forwards_step_no(
+    simulation, step_no, step_input, government_adapter_factory_mock
 ):
     _, adapter = government_adapter_factory_mock
     executive_submodel.delay(step_input).get()
 
-    adapter.convert.assert_called_once_with(
-        simulation.id, step_no=step_no, valid_at=step_valid_at
-    )
+    adapter.convert.assert_called_once_with(simulation.id, step_no=step_no)
