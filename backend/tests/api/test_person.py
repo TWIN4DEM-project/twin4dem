@@ -1177,7 +1177,9 @@ def test_create_with_taken_source_id_400(admin_client, imported_person):
 
     assert response.status_code == 400
     assert response.json() == {
-        "source_id": ["Person with this source id already exists."]
+        "non_field_errors": [
+            "The fields citizenship, source_id must make a unique set."
+        ]
     }
     assert Person.objects.filter(source_id="wp4-person-001").count() == 1
 
