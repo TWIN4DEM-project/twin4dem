@@ -91,7 +91,21 @@ def test_person_with_duplicate_source_id_raises_integrity_error(france):
             name="Lulu Lemon", source_id="wp4-person-001", country=france
         )
 
-    assert str(err_proxy.value) == "UNIQUE constraint failed: people.source_id"
+    assert (
+        str(err_proxy.value)
+        == "UNIQUE constraint failed: people.country_id, people.source_id"
+    )
+
+
+def test_two_countries_can_share_same_source_id(france, test_country):
+    first = Person.objects.create(
+        name="Karl Dorf", source_id="wp4-person-001", country=france
+    )
+    second = Person.objects.create(
+        name="Karl Dorf", source_id="wp4-person-001", country=test_country
+    )
+
+    assert first.source_id == second.source_id == "wp4-person-001"
 
 
 def test_clean_person_without_source_id_is_valid(france):

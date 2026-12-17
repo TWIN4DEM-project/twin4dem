@@ -104,3 +104,37 @@ def test_raises_when_multiple_heads_exist(
 
     with pytest.raises(AmbiguousResolutionError):
         OfficeSpanResolver(world_simulation).resolve(court, dt(2022))
+
+
+def test_excludes_non_voting_and_non_full_member_spans(
+    world_simulation, cabinet, add_office_span, dt
+):
+    voting = add_office_span(cabinet, "Minister", valid_from=(2020,))
+    add_office_span(cabinet, "Sec1", can_vote=False, valid_from=(2020,))
+    add_office_span(cabinet, "Sec2", is_full_member=False, valid_from=(2020,))
+    add_office_span(
+        cabinet, "Sec3", can_vote=False, is_full_member=False, valid_from=(2020,)
+    )
+
+    spans = OfficeSpanResolver(world_simulation).resolve(cabinet, dt(2022))
+
+    assert [s.person.id for s in spans] == [voting.person.id]
+
+
+def test_excluded_head_does_not_conflict_with_voting_head(
+    world_simulation, make_institution, add_office_span, dt
+):
+    cab = make_institution(InstitutionBranch.EXECUTIVE, "head-cab", size=2)
+    voting_head = add_office_span(cab, "PM", is_head=True, valid_from=(2020,))
+    add_office_span(
+        cab,
+        "AltHead",
+        is_head=True,
+        can_vote=False,
+        is_full_member=False,
+        valid_from=(2020,),
+    )
+
+    spans = OfficeSpanResolver(world_simulation).resolve(cab, dt(2022))
+
+    assert [s.person.id for s in spans] == [voting_head.person.id]
