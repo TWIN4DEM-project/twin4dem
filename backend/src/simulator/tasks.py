@@ -80,10 +80,16 @@ def _prepare_simulation_steps(
         return _create_steps(simulation, step_count, initial_ts)
 
 
-def _build_step_workflow(channel_name: str, simulation_id: int, step_no: int):
+def _build_step_workflow(
+    channel_name: str,
+    simulation_id: int,
+    step_no: int,
+    simulation_timestamp: datetime,
+):
     step_input = SimulationStepResult(
         step_no=step_no,
         simulation_id=simulation_id,
+        simulation_timestamp=simulation_timestamp,
         results=[],
     ).model_dump(mode="json", by_alias=True)
     return chain(
@@ -220,7 +226,9 @@ def run_simulation(
     initial_ts = _parse_step_valid_at(data)
     steps = _prepare_simulation_steps(int(simulation_id), step_count, initial_ts)
     workflows = [
-        _build_step_workflow(channel_name, int(simulation_id), step.step_no)
+        _build_step_workflow(
+            channel_name, int(simulation_id), step.step_no, step.simulation_timestamp
+        )
         for step in steps
     ]
     if workflows:

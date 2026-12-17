@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { StepResultSchema } from "./state";
 
+export const TimestampGeneratorKwargsSchema = z
+  .object({
+    days: z.number().int().positive().optional(),
+  })
+  .loose()
+  .nullable();
+
 const SimulationStatusEnum = z.enum(["new", "running", "complete", "error"]);
 export const SimulationListItemSchema = z.object({
   id: z.number(),
@@ -8,6 +15,9 @@ export const SimulationListItemSchema = z.object({
   currentStep: z.number(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  simulationStartDate: z.string(),
+  timestampGenerator: z.string().nullable(),
+  timestampGeneratorKwargs: TimestampGeneratorKwargsSchema,
   label: z.string(),
 });
 export const SimulationListSchema = z.array(SimulationListItemSchema);
@@ -92,9 +102,13 @@ export const SimulationSchema = z.object({
   currentStep: z.number(),
   officeRetentionSensitivity: z.number(),
   socialInfluenceSusceptibility: z.number(),
+  simulationStartDate: z.string(),
+  timestampGenerator: z.string().nullable(),
+  timestampGeneratorKwargs: TimestampGeneratorKwargsSchema,
   params: z.array(SimulationParamSchema),
   label: z.string(),
   results: z.array(StepResultSchema).optional(),
+  simulationTimestamp: z.string().nullable().optional(),
 });
 
 export type Minister = z.infer<typeof MinisterSchema>;

@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { useNavigate, useParams } from "react-router";
 import { EmptySelectionPane } from "@/components/EmptySelectionPane.tsx";
 import type { SimulationList } from "@/types/simulation.ts";
-import { createRandomSimulation } from "./hooks.ts";
+import { type CreateSimulationOptions, createRandomSimulation } from "./hooks.ts";
+import { NewSimulationButton } from "./NewSimulationButton.tsx";
 import { SimulationListItemComponent } from "./SimulationListItemComponent.tsx";
 
 type SimulationListProps = {
@@ -29,8 +30,8 @@ export function SimulationListComponent({
     ));
   }, [data, simulationId]);
 
-  async function handleAddSimulation() {
-    const simulation = await createRandomSimulation();
+  async function handleAddSimulation(options?: CreateSimulationOptions) {
+    const simulation = await createRandomSimulation(options);
     refetch();
     navigate(`/simulations/${simulation.id}`);
   }
@@ -41,13 +42,7 @@ export function SimulationListComponent({
     <div className="simulationListContainer">
       <div className="simulationToolbar simulationListToolbar">
         <h3 className="simulationDetailsTitle">Simulations</h3>
-        <button
-          className="button button--outline"
-          type="button"
-          onClick={handleAddSimulation}
-        >
-          + Random
-        </button>
+        <NewSimulationButton onCreate={handleAddSimulation} />
       </div>
       <ul className="simulationList">{simulationListItems}</ul>
     </div>

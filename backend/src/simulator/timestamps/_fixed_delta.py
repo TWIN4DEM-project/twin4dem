@@ -9,6 +9,7 @@ from common.models import Simulation, SimulationStep
 from ._base import StepTimestampGenerator
 
 _FIRST_STEP_NO = 1
+_MIN_STEP_INTERVAL_DAYS = 1
 
 
 class FixedDeltaTimestampGenerator(StepTimestampGenerator):
@@ -25,8 +26,12 @@ class FixedDeltaTimestampGenerator(StepTimestampGenerator):
     :param simulation: Simulation instance providing timeline context.
     :param start_step: 1-based step number for the first yielded timestamp.
         Defaults to ``simulation.current_step + 1``.
-    :param time_delta: Interval added between consecutive steps. Defaults
+    :param time_delta: Interval added between consecutive steps. Overrides
+        ``days`` and ``settings.STEP_TIME_DELTA`` when provided.
+    :param days: Optional interval length in whole days (must be ``>= 1``).
+        Used when ``time_delta`` is ``None``; defaults to ``None``, falling back
         to ``settings.STEP_TIME_DELTA``.
+    :raises ValueError: If ``days`` is less than ``1``.
     """
 
     def __init__(
@@ -34,12 +39,24 @@ class FixedDeltaTimestampGenerator(StepTimestampGenerator):
         simulation: Simulation,
         start_step: int | None = None,
         time_delta: timedelta | None = None,
+        *,
+        days: int | None = None,
     ) -> None:
         super().__init__(simulation, start_step=start_step)
-        self._time_delta = (
-            settings.STEP_TIME_DELTA if time_delta is None else time_delta
-        )
+        self._time_delta = self._resolve_time_delta(time_delta, days)
         self._current = self._resolve_start_timestamp()
+
+    @staticmethod
+    def _resolve_time_delta(
+        time_delta: timedelta | None, days: int | None
+    ) -> timedelta:
+        if time_delta is not None:
+            return time_delta
+        if days is None:
+            return settings.STEP_TIME_DELTA
+        if days < _MIN_STEP_INTERVAL_DAYS:
+            raise ValueError("days must be at least 1")
+        return timedelta(days=days)
 
     def __next__(self) -> datetime:
         """Return the current step timestamp and advance by the delta.

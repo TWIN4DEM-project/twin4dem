@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -7,6 +7,7 @@ from django.conf import settings
 
 from common.dto import SimulationStepResult
 from common.models import (
+    FixedDeltaGeneratorKwargs,
     Institution,
     InstitutionBranch,
     PartyPosition,
@@ -211,3 +212,31 @@ def test_decree_path_temporal_flow_tracks_court_person_prev_votes(
         "-1",
     }
     assert council_step2.prev_votes == step1["results"][1]["votes"]
+
+
+@pytest.mark.django_db
+def test_next_step_calls_retain_simulation_start_date_and_interval_kwargs(
+    test_settings, default_country, default_timeline
+):
+    sim = Simulation.objects.create(
+        user_settings=test_settings,
+        country=default_country,
+        timeline=default_timeline,
+        simulation_start_date=date(2018, 5, 1),
+        timestamp_generator_kwargs=FixedDeltaGeneratorKwargs(days=30),
+    )
+    _configure_approving_cabinet(sim, legislative_path_probability=1.0)
+
+    for _ in range(2):
+        with patch("simulator.tasks.chain", spec=Task) as chain_mock:
+            run_simulation.delay("test-channel", sim.id, step_count=1)
+        step_input = chain_mock.call_args_list[0].args[0].args[0]
+        _run_and_persist_step(step_input)
+
+    step_timestamps = list(
+        SimulationStep.objects.filter(simulation=sim)
+        .order_by("step_no")
+        .values_list("simulation_timestamp", flat=True)
+    )
+    day_one = datetime(2018, 5, 1, 0, 0, tzinfo=UTC)
+    assert step_timestamps == [day_one, day_one + timedelta(days=30)]

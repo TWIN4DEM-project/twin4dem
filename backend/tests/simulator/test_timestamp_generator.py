@@ -1,11 +1,12 @@
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import islice
+from types import SimpleNamespace
 
 import pytest
 from django.test import override_settings
 
-from common.models import Simulation, SimulationStep
+from common.models import FixedDeltaGeneratorKwargs, Simulation, SimulationStep
 from simulator.timestamps import (
     FixedDeltaTimestampGenerator,
     StepTimestampGenerator,
@@ -158,6 +159,8 @@ def test_get_step_timestamp_generator_resolves_configured_class(anchored_simulat
     STEP_TIMESTAMP_GENERATOR="tests.simulator.test_timestamp_generator._StubTimestampGenerator"
 )
 def test_get_step_timestamp_generator_swaps_via_settings(anchored_simulation):
+    anchored_simulation.timestamp_generator = None
+
     generator = get_step_timestamp_generator(anchored_simulation, start_step=1)
 
     assert isinstance(generator, _StubTimestampGenerator)
@@ -175,3 +178,44 @@ def test_get_step_timestamp_generator_prefers_simulation_override(
 
     assert isinstance(generator, _StubTimestampGenerator)
     assert next(generator) == ANCHOR_TS + timedelta(minutes=1)
+
+
+def test_fixed_delta_generator_defaults_to_ninety_days(anchored_simulation):
+    generator = FixedDeltaTimestampGenerator(anchored_simulation, start_step=1)
+
+    assert list(islice(generator, 2)) == [ANCHOR_TS, ANCHOR_TS + timedelta(days=90)]
+
+
+def test_fixed_delta_generator_accepts_days_kwarg(anchored_simulation):
+    generator = FixedDeltaTimestampGenerator(anchored_simulation, start_step=1, days=30)
+
+    assert list(islice(generator, 2)) == [ANCHOR_TS, ANCHOR_TS + timedelta(days=30)]
+
+
+@pytest.mark.parametrize("bad_days", [0, -5])
+def test_fixed_delta_generator_rejects_non_positive_days(anchored_simulation, bad_days):
+    with pytest.raises(ValueError, match="at least 1"):
+        FixedDeltaTimestampGenerator(anchored_simulation, start_step=1, days=bad_days)
+
+
+def test_get_step_timestamp_generator_forwards_simulation_kwargs(
+    anchored_simulation,
+):
+    anchored_simulation.timestamp_generator_kwargs = FixedDeltaGeneratorKwargs(days=30)
+
+    generator = get_step_timestamp_generator(anchored_simulation, start_step=1)
+
+    assert list(islice(generator, 2)) == [ANCHOR_TS, ANCHOR_TS + timedelta(days=30)]
+
+
+def test_get_step_timestamp_generator_forwards_plain_dict_kwargs(anchored_simulation):
+    sim_proxy = SimpleNamespace(
+        simulation_start_date=ANCHOR_DATE,
+        current_step=0,
+        timestamp_generator=anchored_simulation.timestamp_generator,
+        timestamp_generator_kwargs={"days": 14},
+    )
+
+    generator = get_step_timestamp_generator(sim_proxy, start_step=1)
+
+    assert list(islice(generator, 2)) == [ANCHOR_TS, ANCHOR_TS + timedelta(days=14)]

@@ -95,7 +95,7 @@ ASGI_APPLICATION = "twin4dem.asgi.application"
 ADAPTER_FACTORY = "simulator.db.DbAdapters"
 SIMULATION_PERSISTENCE_BACKEND = "simulator.persistence.DjangoSimulationPersistence"
 STEP_TIMESTAMP_GENERATOR = "simulator.timestamps.FixedDeltaTimestampGenerator"
-STEP_TIME_DELTA = timedelta(days=1)
+STEP_TIME_DELTA = timedelta(days=90)
 TIME_FRAME_LOOKUP_STRATEGY = "simulator.timeframes.MostRecentPastTimeFrameLookup"
 TIME_FRAME_SUBJECT_LOOKUP_STRATEGY = "simulator.timeframes.MostRecentPastSubjectLookup"
 AUTO_SEED = parse_bool_env("TWIN4DEM_BACKEND_AUTO_SEED", default=False)

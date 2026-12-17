@@ -23,3 +23,11 @@ jobs:
       - name: Run Biome
         run: npm run lint
         working-directory: frontend
+
+      - name: Run tests
+        run: npm test
+        working-directory: frontend
+
+      - name: Build bundle
+        run: npm run build
+        working-directory: frontend

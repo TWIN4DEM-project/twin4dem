@@ -27,6 +27,7 @@ export const StepResultSchema = z.union([
 export const SimulationStateSchema = z.object({
   stepNo: z.number(),
   simulationId: z.number(),
+  simulationTimestamp: z.string().nullable().optional(),
   results: z.array(StepResultSchema),
 });
 

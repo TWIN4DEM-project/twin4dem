@@ -7,6 +7,12 @@ import {
   SimulationSchema,
 } from "@/types/simulation";
 
+export type CreateSimulationOptions = {
+  simulationStartDate?: string;
+  timestampGenerator?: string;
+  timestampGeneratorKwargs?: { days: number } | null;
+};
+
 export function useSimulations() {
   return useFetch<SimulationList>({
     url: "/api/v1/simulation",
@@ -25,10 +31,10 @@ export function useSimulation(
   return useFetch<Simulation>({ url, schema: SimulationSchema, method: "GET" });
 }
 
-export async function createRandomSimulation() {
+export async function createRandomSimulation(options?: CreateSimulationOptions) {
   const response = await axios.post(
     "/api/v1/simulation/",
-    { status: "new" },
+    { status: "new", ...options },
     {
       withCredentials: true,
     },

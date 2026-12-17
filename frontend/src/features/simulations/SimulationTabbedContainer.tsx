@@ -18,6 +18,7 @@ type SimulationTabbedContainerProps = {
   aggrandizementPassed: null | boolean;
   stepNo: number;
   simulationId: number | undefined;
+  simulationTimestamp?: string | null;
 };
 
 type TabType = "real-time" | "log";
@@ -49,6 +50,7 @@ export default function SimulationTabbedContainer({
   aggrandizementPassed,
   stepNo,
   simulationId,
+  simulationTimestamp,
 }: SimulationTabbedContainerProps) {
   const [currentTab, setCurrentTab] = useState<TabType>("real-time");
   const simulationLog: SimulationLog = useSimulationLog(
@@ -80,6 +82,7 @@ export default function SimulationTabbedContainer({
           path={path}
           aggrandizementPassed={aggrandizementPassed}
           step={stepNo}
+          simulationTimestamp={simulationTimestamp}
         />
       )}
       {currentTab === "log" && (
