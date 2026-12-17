@@ -1,18 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { z } from "zod";
 import type { JudgeVote } from "@/features/court/CourtBeeswarm.tsx";
 import type { MinisterVote } from "@/features/executive/MinisterNetwork.tsx";
 import type { MemberVote } from "@/features/legislative/ParliamentBeeswarm.tsx";
-import { fetchSettings, useSimulation } from "@/features/simulations/hooks.ts";
-import { useWebSocketStream } from "@/hooks/websocket.ts";
-import type { UserSettings } from "@/types/settings.ts";
-import { type SimulationState, SimulationStateSchema } from "@/types/state.ts";
-import { logger } from "@/utils/logger";
-
-import "./SimulationDetails.scss";
+import { useSimulation } from "@/features/simulations/hooks.ts";
 import SimulationTabbedContainer from "@/features/simulations/SimulationTabbedContainer.tsx";
 import { renderNewlines } from "@/features/simulations/utils.ts";
+import { useWebSocketStream } from "@/hooks/websocket.ts";
+import { type SimulationState, SimulationStateSchema } from "@/types/state.ts";
+
+import "./SimulationDetails.scss";
 
 const SimulationIdParamSchema = z.coerce.number().int().positive();
 
@@ -38,7 +36,7 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
   // load data
   const parsed = SimulationIdParamSchema.safeParse(simulationId);
   const simulationIdNo = parsed.success ? parsed.data : undefined;
-  const { data } = useSimulation(simulationIdNo, true);
+  const { data, refetch } = useSimulation(simulationIdNo, true);
 
   // refs for background state
   const cabinet = useRef(data?.params.find((p) => p.type === "cabinet")?.cabinet);
@@ -53,18 +51,28 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
   // refs for websocket handling
   const queueRef = useRef<SimulationState[]>([]);
   const processingRef = useRef(false);
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
 
-  // settings state
-  const [settings, setSettings] = useState<UserSettings | null>(null);
-
-  // parties
+  // parties derived from resolved simulation params
   const parties = useMemo<string[]>(() => {
-    if (settings === null) return [];
+    if (!data) return [];
 
-    return settings.parties
-      .map((p) => (p.position ? `${p.label} (${p.position})` : p.label))
-      .sort();
-  }, [settings]);
+    const partyLabels = data.params.flatMap((param) => {
+      switch (param.type) {
+        case "cabinet":
+          return param.cabinet.ministers.map((m) => m.partyLabel);
+        case "parliament":
+          return param.parliament.members.map((m) => m.partyLabel);
+        case "court":
+          return param.court.judges.map((j) => j.partyLabel);
+        default:
+          return [];
+      }
+    });
+
+    return Array.from(new Set(partyLabels)).sort();
+  }, [data]);
 
   // simulation state
   const [simulationState, setSimulationState] = useState<SimulationDetailsState>({
@@ -87,20 +95,6 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
     ? `${wsProtocol}//${window.location.host}/ws/simulation/${simulationIdNo}/`
     : null;
   const { send, stream } = useWebSocketStream<SimulationState>(wsUrl);
-
-  // load the settings
-  const loadSettings = useCallback(async () => {
-    const userSettings = await fetchSettings();
-    setSettings(userSettings);
-  }, []);
-
-  useEffect(() => {
-    loadSettings().catch((error: unknown) => {
-      logger.error("Failed to load simulation settings", {
-        errorType: error instanceof Error ? error.name : "UnknownError",
-      });
-    });
-  }, [loadSettings]);
 
   // initial data loading
   // biome-ignore lint/correctness/useExhaustiveDependencies: the missing dependency is defined within the effect
@@ -145,6 +139,13 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
         return { minister: m, vote };
       });
       newSimulationState.path = cabinet.path;
+      newSimulationState.stepNo = data.stepNo;
+    } else {
+      newSimulationState.ministerVotes = ministers.current.map((m) => ({
+        minister: m,
+        vote: null,
+      }));
+      newSimulationState.path = undefined;
       newSimulationState.stepNo = data.stepNo;
     }
 
@@ -210,6 +211,7 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
   const processQueue = async () => {
     if (processingRef.current) return;
     processingRef.current = true;
+    let processedStep = false;
 
     while (queueRef.current.length > 0) {
       const value = queueRef.current.shift();
@@ -220,9 +222,13 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
       if (!res.success) continue;
 
       handleSimulationStep(res.data);
+      processedStep = true;
     }
 
     processingRef.current = false;
+    if (processedStep) {
+      refetchRef.current();
+    }
   };
 
   // websocket effect
@@ -243,7 +249,7 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
 
     // cancel websocket listening on re-render
     return () => {
-      cancelled = false;
+      cancelled = true;
     };
   }, [stream]);
 

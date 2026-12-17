@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Action } from "@/types/action.ts";
 
 type Options = {
@@ -75,26 +75,31 @@ export function useWebSocketStream<T>(url: string | null, options: Options = {})
     socketRef.current.send(JSON.stringify(action));
   }, []);
 
-  const stream = {
-    async *[Symbol.asyncIterator](): AsyncIterator<T> {
-      while (true) {
-        if (queueRef.current.length > 0) {
-          const value = queueRef.current.shift();
-          if (value !== null && typeof value !== "undefined") {
-            yield value;
+  const stream = useMemo(
+    () => ({
+      async *[Symbol.asyncIterator](): AsyncIterator<T> {
+        if (!url) return;
+
+        while (true) {
+          if (queueRef.current.length > 0) {
+            const value = queueRef.current.shift();
+            if (value !== null && typeof value !== "undefined") {
+              yield value;
+            }
+            continue;
           }
-          continue;
+
+          const value = await new Promise<IteratorResult<T>>((resolve) => {
+            resolversRef.current.push(resolve);
+          });
+
+          if (value.done) return;
+          yield value.value;
         }
-
-        const value = await new Promise<IteratorResult<T>>((resolve) => {
-          resolversRef.current.push(resolve);
-        });
-
-        if (value.done) return;
-        yield value.value;
-      }
-    },
-  };
+      },
+    }),
+    [url],
+  );
 
   return { send, stream };
 }
