@@ -1,0 +1,7 @@
+office_holding_id,person_id,institution_instance_id,institution_type,role,is_head,valid_from,valid_to,source_system,record_updated_at
+ffffffff-ffff-4fff-8fff-fffffffffff1,dddddddd-dddd-4ddd-8ddd-ddddddddddd1,11111111-1111-4111-8111-111111111111,cabinet,Premier ministre,TRUE,2022-05-20,2024-01-09,test,2026-12-10T00:00:00+01:00
+ffffffff-ffff-4fff-8fff-fffffffffff2,dddddddd-dddd-4ddd-8ddd-ddddddddddd2,11111111-1111-4111-8111-111111111111,cabinet,Ministre: Écologie énergie développement durable et aménagement du territoire,FALSE,2022-05-20,2024-01-09,test,2026-12-10T00:00:00+01:00
+ffffffff-ffff-4fff-8fff-fffffffffff3,dddddddd-dddd-4ddd-8ddd-ddddddddddd3,11111111-1111-4111-8111-111111111111,cabinet,Secrétaire d'État: Jeunesse,FALSE,2022-05-20,2024-01-09,test,2026-12-10T00:00:00+01:00
+ffffffff-ffff-4fff-8fff-fffffffffff4,dddddddd-dddd-4ddd-8ddd-ddddddddddd2,22222222-2222-4222-8222-222222222222,chamber,Député,FALSE,2022-06-22,,test,2026-12-10T00:00:00+01:00
+ffffffff-ffff-4fff-8fff-fffffffffff5,dddddddd-dddd-4ddd-8ddd-ddddddddddd3,22222222-2222-4222-8222-222222222222,chamber,Député,FALSE,2022-06-22,,test,2026-12-10T00:00:00+01:00
+ffffffff-ffff-4fff-8fff-fffffffffff6,dddddddd-dddd-4ddd-8ddd-ddddddddddd4,22222222-2222-4222-8222-222222222222,chamber,Président de l'Assemblée nationale,TRUE,2022-06-28,,test,2026-12-10T00:00:00+01:00

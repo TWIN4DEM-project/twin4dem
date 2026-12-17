@@ -1,8 +1,7 @@
-import csv
 import logging
 from pathlib import Path
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
 from pydantic_core import ErrorDetails
 from twin4dem_data_contracts.models import (
     Cabinet,
@@ -14,6 +13,7 @@ from twin4dem_data_contracts.models import (
     PoliticalParty,
 )
 
+from .._csv import parse_csv, validate_rows
 from ._exceptions import DataImportError
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ def read_records(folder: Path) -> dict[type[BaseModel], list[BaseModel]]:
         path = folder / file_name
         if path.is_file():
             try:
-                records[contract] = _validate(_parse_csv(path), contract)
+                records[contract] = validate_rows(parse_csv(path), contract)
             except ValidationError as e:
                 raise DataImportError(
                     *(f"{file_name} {_describe(error)}" for error in e.errors())
@@ -56,20 +56,6 @@ def read_records(folder: Path) -> dict[type[BaseModel], list[BaseModel]]:
             logger.warning(f"{file_name}: file is missing, nothing imported from it.")
             records[contract] = []
     return records
-
-
-def _parse_csv(path: Path) -> list[dict[str, str | None]]:
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        return [
-            {column: cell or None for column, cell in line.items()}
-            for line in csv.DictReader(stream)
-        ]
-
-
-def _validate[T: BaseModel](
-    rows: list[dict[str, str | None]], contract: type[T]
-) -> list[T]:
-    return TypeAdapter(list[contract]).validate_python(rows)
 
 
 def _describe(error: ErrorDetails) -> str:

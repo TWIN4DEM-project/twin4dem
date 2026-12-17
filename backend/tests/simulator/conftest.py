@@ -130,6 +130,8 @@ def add_office_span(default_country, dt):
         name: str,
         *,
         is_head: bool = False,
+        can_vote: bool = True,
+        is_full_member: bool = True,
         valid_from=None,
         valid_to=None,
         timelines=(),
@@ -141,6 +143,8 @@ def add_office_span(default_country, dt):
             holding,
             institution=institution,
             is_head=is_head,
+            can_vote=can_vote,
+            is_full_member=is_full_member,
             valid_from=dt(*valid_from) if valid_from else None,
             valid_to=dt(*valid_to) if valid_to else None,
         )

@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 class Person(models.Model):
     id = models.AutoField(primary_key=True)
-    source_id = models.CharField(max_length=255, null=True, blank=True, unique=True)
+    source_id = models.CharField(max_length=255, null=True, blank=True)
     name = models.CharField(max_length=100)
     country = models.ForeignKey(Country, on_delete=models.RESTRICT, null=False)
     dob = models.DateField(null=True, blank=True)
@@ -42,13 +42,17 @@ class Person(models.Model):
         verbose_name = "Person"
         verbose_name_plural = "People"
         constraints = [
+            models.UniqueConstraint(
+                name="uq_person_country_source_id",
+                fields=["country", "source_id"],
+            ),
             models.CheckConstraint(
                 condition=(
                     Q(dod__isnull=True) | Q(dob__isnull=True) | Q(dod__gt=F("dob"))
                 ),
                 name="people_dod_after_dob",
                 violation_error_message="Date of death must follow date of birth",
-            )
+            ),
         ]
 
     def clean(self) -> None:

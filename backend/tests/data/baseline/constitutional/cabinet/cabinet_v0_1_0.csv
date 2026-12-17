@@ -1,0 +1,2 @@
+cabinet_id,name,institution_id,size,valid_from,valid_to,source_system,record_updated_at
+11111111-1111-4111-8111-111111111111,Test Government,d1ca3cea-02e0-5078-a753-84cbd5bd6d1a,2,2022-05-20,2024-01-09,test,2026-10-27T00:00:00+01:00

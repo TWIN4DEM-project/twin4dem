@@ -33,8 +33,10 @@ class OfficeSpan(TimeFrameModel):
         null=False,
         related_name="office_holders",
     )
-    role = models.CharField(max_length=50, null=True, blank=True, default=None)
+    role = models.CharField(max_length=120, null=True, blank=True, default=None)
     is_head = models.BooleanField(null=False, blank=False, default=False)
+    can_vote = models.BooleanField(null=False, blank=False, default=True)
+    is_full_member = models.BooleanField(null=False, blank=False, default=True)
 
     @property
     def person(self) -> "Person":

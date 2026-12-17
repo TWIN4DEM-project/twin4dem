@@ -8,6 +8,7 @@ from django.contrib.sites.models import Site
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from common.management.commands._accounts import admin_username
 from common.models import UserSettings
 
 pytestmark = pytest.mark.django_db
@@ -450,3 +451,16 @@ def test_all_setup_flags_run_together(
     ).exists()
     assert Group.objects.filter(name=STAFF_GROUP_NAME).exists()
     assert SocialApp.objects.count() == 2
+
+
+def test_admin_username_defaults_to_admin(monkeypatch):
+    monkeypatch.delenv(ENV_USERNAME, raising=False)
+
+    assert admin_username() == USERNAME
+
+
+@pytest.mark.parametrize("configured", ["custom_admin", ""])
+def test_admin_username_reads_env_or_falls_back(monkeypatch, configured):
+    monkeypatch.setenv(ENV_USERNAME, configured)
+
+    assert admin_username() == (configured or USERNAME)
