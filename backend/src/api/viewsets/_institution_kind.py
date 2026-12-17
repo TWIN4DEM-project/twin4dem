@@ -1,18 +1,7 @@
-from django.db.models import RestrictedError
-from rest_framework import permissions, routers, serializers, status, viewsets
-from rest_framework.exceptions import APIException
+from rest_framework import permissions, routers, serializers, viewsets
 
 from api.serializers import InstitutionKindSerializer
 from common.models import InstitutionBranch, InstitutionKind
-
-
-class InstitutionKindInUse(APIException):
-    status_code = status.HTTP_409_CONFLICT
-    default_code = "institution_kind_in_use"
-    default_detail = (
-        "The institution kind has institutions used in simulations and cannot be "
-        "deleted."
-    )
 
 
 class CanAddNestedInstitutions(permissions.BasePermission):
@@ -54,12 +43,6 @@ class InstitutionKindViewSet(viewsets.ModelViewSet):
             filters.is_valid(raise_exception=True)
             kinds = kinds.filter(**filters.validated_data)
         return kinds
-
-    def perform_destroy(self, instance):
-        try:
-            instance.delete()
-        except RestrictedError as e:
-            raise InstitutionKindInUse() from e
 
 
 router = routers.SimpleRouter()

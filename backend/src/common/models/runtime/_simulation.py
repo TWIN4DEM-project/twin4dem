@@ -2,18 +2,11 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
-from ..institution import Institution, InstitutionBranch
 from ..timeline import VirtualTimeline
 from ..world import (
     Country,
     UserSettings,
 )
-
-_SEAT_WORD_BY_BRANCH = {
-    InstitutionBranch.EXECUTIVE: "cabinet",
-    InstitutionBranch.LEGISLATIVE: "chamber",
-    InstitutionBranch.JUDICIARY: "court",
-}
 
 
 class Simulation(models.Model):
@@ -75,89 +68,3 @@ class Simulation(models.Model):
                 & models.Q(social_influence_susceptibility__lte=1.0),
             ),
         ]
-
-
-class SimulationInstitution(models.Model):
-    """
-    An institution taking part in a simulation. The agents of the simulation
-    (ministers, MPs, judges) belong to it, so every simulation has its own agents
-    while the institutions themselves are shared.
-    """
-
-    id = models.AutoField(primary_key=True)
-    simulation = models.ForeignKey(
-        to=Simulation, on_delete=models.CASCADE, related_name="institutions"
-    )
-    institution = models.ForeignKey(
-        to=Institution, on_delete=models.RESTRICT, related_name="simulations"
-    )
-
-    def __str__(self):
-        return f"{self.institution.label} in simulation {self.simulation_id}"
-
-    def clean(self):
-        super().clean()
-
-        simulation = self.simulation
-        institution = self.institution
-
-        if institution.kind.country_id != simulation.country_id:
-            raise ValidationError(
-                {"institution": "The institution must belong to the simulated country."}
-            )
-
-        same_model = SimulationInstitution.objects.filter(
-            simulation_id=self.simulation_id, institution__kind=institution.kind
-        ).exclude(pk=self.pk)
-        if same_model.exists():
-            raise ValidationError(
-                {
-                    "institution": (
-                        f"The simulation already has a {institution.kind.institution_name}."
-                    )
-                }
-            )
-
-        if not institution.is_active(simulation.timeline, simulation.valid_at):
-            raise ValidationError(
-                {
-                    "institution": (
-                        f"'{institution.label}' is not active on timeline "
-                        f"'{simulation.timeline.label}' at {simulation.valid_at}."
-                    )
-                }
-            )
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                name="uq_simulationinstitution_simulation_institution",
-                fields=["simulation", "institution"],
-            )
-        ]
-
-
-def validate_membership(
-    agent: models.Model, field_name: str, branch: str, agent_name: str
-):
-    """
-    Check that an agent (minister, MP or judge) sits in an institution of the
-    expected branch and that its party belongs to the institution's country.
-    """
-    if getattr(agent, f"{field_name}_id") is None:
-        return
-    kind = getattr(agent, field_name).institution.kind
-    expected, actual = _SEAT_WORD_BY_BRANCH[branch], _SEAT_WORD_BY_BRANCH[kind.branch]
-    if kind.branch != branch:
-        raise ValidationError(
-            {
-                field_name: (
-                    f"A {agent_name} must belong to a {expected}, "
-                    f"not to a {actual}."
-                )
-            }
-        )
-    if agent.party_id is not None and agent.party.country_id != kind.country_id:
-        raise ValidationError(
-            {"party": "The party must belong to the institution's country."}
-        )

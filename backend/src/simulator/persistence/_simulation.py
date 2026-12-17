@@ -1,17 +1,15 @@
 from __future__ import annotations
 
 from django.db import transaction
-from django.db.models import Max
 
 from common.dto import SimulationStepResult, SubmodelType as SubmodelTypeDto
 from common.models import (
+    PathSubmodelInfo,
     Simulation,
     SimulationLogEntry,
     SimulationSubmodelLogEntry,
     SubmodelType,
-    PathSubmodelInfo,
     VbarSubmodelInfo,
-    AggrandisementUnit,
 )
 
 from ._base import SimulationPersistence
@@ -24,20 +22,24 @@ _SUBMODEL_TYPE_MAP = {
 
 
 class DjangoSimulationPersistence(SimulationPersistence):
+    """Persist simulation step outcomes and validate simulation existence."""
+
     def can_perform_step(self, simulation_id: int, step_count: int) -> bool:
-        try:
-            simulation = Simulation.objects.get(pk=simulation_id)
-            simulation_units = AggrandisementUnit.objects.select_related(
-                "batch"
-            ).filter(batch__simulation_id=simulation.id)
-            if not simulation_units.exists():
-                return True
-            max_step = simulation_units.aggregate(max_step=Max("step_no"))["max_step"]
-            return simulation.current_step + step_count <= max_step
-        except Simulation.DoesNotExist:
-            return False
+        """Return whether the target simulation exists and can advance.
+
+        :param simulation_id: Target simulation primary key.
+        :param step_count: Number of steps requested to run.
+        :returns: ``True`` when the simulation row exists.
+        """
+        return Simulation.objects.filter(pk=simulation_id).exists()
 
     def persist_step(self, payload: SimulationStepResult | dict) -> None:
+        """Store a completed step's submodel results and advance ``current_step``.
+
+        :param payload: Completed step DTO or camelCase dict representation.
+        :raises ValueError: If ``payload`` has no submodel results or lacks
+            a cabinet path result.
+        """
         step_result = self._coerce_input_arg(payload)
         if not step_result.results:
             raise ValueError("simulation step has no submodel results to persist")

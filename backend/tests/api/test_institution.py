@@ -8,7 +8,6 @@ from common.models import (
     InstitutionKind,
     PartyPosition,
     PartyPositionType,
-    Simulation,
     InstitutionTimeFrame,
     VirtualTimeline,
 )
@@ -1049,21 +1048,6 @@ def test_update_without_time_frames_with_siblings_400(
         ]
     }
     assert frames_of(senate_2016) == [(at("2016-12-21"), at("2020-12-21"))]
-
-
-@pytest.mark.parametrize("status", Simulation.Status.values)
-def test_delete_simulated_institution_409(
-    admin_client, legislative_log_simulation, status
-):
-    Simulation.objects.filter(pk=legislative_log_simulation.pk).update(status=status)
-
-    response = admin_client.delete(GOVERNMENT)
-
-    assert response.status_code == 409
-    assert response.json() == {
-        "detail": "The institution is used in simulations and cannot be deleted."
-    }
-    assert Institution.objects.filter(pk=1).exists()
 
 
 def test_delete_deletes_time_frames_and_party_positions(admin_client, make_senate):

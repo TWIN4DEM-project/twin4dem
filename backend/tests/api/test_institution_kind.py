@@ -3,7 +3,6 @@ import pytest
 from common.models import (
     Institution,
     InstitutionKind,
-    Simulation,
     InstitutionTimeFrame,
     VirtualTimeline,
 )
@@ -856,18 +855,3 @@ def test_delete_deletes_institutions_and_time_frames(
     assert response.status_code == 204
     assert not Institution.objects.filter(kind_id=senate_kind.id).exists()
     assert not InstitutionTimeFrame.objects.exists()
-
-
-@pytest.mark.parametrize("status", Simulation.Status.values)
-def test_delete_simulated_kind_409(admin_client, legislative_log_simulation, status):
-    Simulation.objects.filter(pk=legislative_log_simulation.pk).update(status=status)
-
-    response = admin_client.delete(GOVERNMENT)
-
-    assert response.status_code == 409
-    assert response.json() == {
-        "detail": "The institution kind has institutions used in simulations and "
-        "cannot be deleted."
-    }
-    assert InstitutionKind.objects.filter(pk=1).exists()
-    assert Institution.objects.filter(pk=1).exists()

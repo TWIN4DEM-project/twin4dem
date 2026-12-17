@@ -8,8 +8,6 @@ import pytest
 from django.core.management import call_command
 from common.models import (
     Simulation,
-    SimulationInstitution,
-    InstitutionBranch,
     Country,
     Party,
 )
@@ -179,21 +177,3 @@ def executive_simulation(load_simulation, simulation_id):
     return load_simulation(
         f"executive/scenario{simulation_id}.json", simulation_id=simulation_id
     )
-
-
-@pytest.fixture
-def simulation_institution():
-    """
-    Generic helper to fetch the institution of a kind taking part in a simulation.
-    Usage: simulation_institution(simulation, "cabinet") -> SimulationInstitution
-    """
-
-    def _get(simulation, branch: InstitutionBranch) -> SimulationInstitution:
-        obj = simulation.institutions.filter(institution__kind__branch=branch).first()
-        assert obj is not None, (
-            f"No {branch} institutions found in Simulation(id={simulation.id})."
-            f"Did you load the right fixture?"
-        )
-        return obj
-
-    return _get
