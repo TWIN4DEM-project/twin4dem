@@ -1,9 +1,14 @@
+"""Serializers for simulation resources and historic vote snapshots."""
+
 from typing import Literal
 
+import pydantic
+from pydantic import BaseModel
 from rest_framework import serializers
 
 from api.serializers._base import LCCModelSerializer
 from common.models import (
+    FixedDeltaGeneratorKwargs,
     PathSubmodelInfo,
     Simulation,
     SimulationLogEntry,
@@ -13,12 +18,47 @@ from common.models import (
 from simulator.db import SimulationSnapshotResolver
 
 
+class TimestampGeneratorKwargsField(serializers.Field):
+    """Serialize and validate ``FixedDeltaGeneratorKwargs`` payloads."""
+
+    def to_internal_value(self, data):
+        """Validate incoming kwargs against ``FixedDeltaGeneratorKwargs``.
+
+        :param data: Raw JSON object or ``None`` from the request body.
+        :returns: Validated :class:`FixedDeltaGeneratorKwargs` or ``None``.
+        :raises ValidationError: If ``data`` fails schema validation.
+        """
+        if data is None:
+            return None
+        try:
+            return FixedDeltaGeneratorKwargs.model_validate(data)
+        except pydantic.ValidationError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def to_representation(self, value):
+        """Convert a stored Pydantic kwargs instance into a JSON-ready dict.
+
+        :param value: Stored kwargs model instance, dict, or ``None``.
+        :returns: JSON-serializable dict or ``None``.
+        """
+        if value is None:
+            return None
+        if isinstance(value, BaseModel):
+            return value.model_dump(mode="json")
+        return value
+
+
 class SimulationListSerializer(LCCModelSerializer):
     """Serialize summary simulation metadata for list views."""
 
     label = serializers.SerializerMethodField()
+    timestamp_generator_kwargs = TimestampGeneratorKwargsField(
+        required=False, allow_null=True
+    )
 
     class Meta:
+        """Serializer model and field mapping."""
+
         model = Simulation
         fields = [
             "id",
@@ -26,10 +66,18 @@ class SimulationListSerializer(LCCModelSerializer):
             "current_step",
             "created_at",
             "updated_at",
+            "simulation_start_date",
+            "timestamp_generator",
+            "timestamp_generator_kwargs",
             "label",
         ]
 
-    def get_label(self, obj: Simulation):
+    def get_label(self, obj: Simulation) -> str:
+        """Build the display label for a simulation entry.
+
+        :param obj: Simulation instance being serialized.
+        :returns: Human-readable simulation label.
+        """
         return f"random simulation {obj.id}"
 
 
@@ -38,7 +86,9 @@ class SimulationSerializer(SimulationListSerializer):
 
     params = serializers.SerializerMethodField()
 
-    class Meta:
+    class Meta(SimulationListSerializer.Meta):
+        """Serializer model and detail field mapping."""
+
         model = Simulation
         fields = [
             "id",
@@ -48,11 +98,19 @@ class SimulationSerializer(SimulationListSerializer):
             "current_step",
             "office_retention_sensitivity",
             "social_influence_susceptibility",
+            "simulation_start_date",
+            "timestamp_generator",
+            "timestamp_generator_kwargs",
             "params",
             "label",
         ]
 
     def get_params(self, obj: Simulation):
+        """Resolve branch parameters at the latest step or start date.
+
+        :param obj: Simulation instance being serialized.
+        :returns: Ordered branch parameter payloads for the active snapshot.
+        """
         return SimulationSnapshotResolver(obj).resolve()
 
 
@@ -67,6 +125,8 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
     results = serializers.SerializerMethodField()
 
     class Meta(SimulationSerializer.Meta):
+        """Serializer model and historic-vote field mapping."""
+
         model = Simulation
         fields = SimulationSerializer.Meta.fields + ["results"]
 
@@ -125,6 +185,11 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
                 return result
 
     def get_results(self, obj: Simulation):
+        """Return serialized submodel vote outcomes for the latest logged step.
+
+        :param obj: Simulation instance being serialized.
+        :returns: List of submodel result payloads, or empty list if unstepped.
+        """
         log_entry = self._latest_log(obj)
         if log_entry is None:
             return []
@@ -140,10 +205,18 @@ class SimulationPatchSerializer(LCCModelSerializer):
     """Validate partial simulation status updates."""
 
     class Meta:
+        """Serializer model and patchable field mapping."""
+
         model = Simulation
         fields = ["status"]
 
     def validate(self, attrs):
+        """Reject partial updates containing fields other than ``status``.
+
+        :param attrs: Validated serializer attributes.
+        :returns: Unmodified ``attrs`` when valid.
+        :raises ValidationError: If unexpected keys are present in input data.
+        """
         unexpected = set(self.initial_data.keys()) - {"status"}
         if unexpected:
             raise serializers.ValidationError(

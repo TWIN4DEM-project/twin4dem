@@ -5,6 +5,7 @@ import math
 import pytest
 
 from common.models import (
+    FixedDeltaGeneratorKwargs,
     Institution,
     OfficeHolding,
     OfficeSpan,
@@ -21,6 +22,7 @@ from common.models import (
     SubmodelType,
     UserSettings,
     VbarSubmodelInfo,
+    default_simulation_start_date,
 )
 
 
@@ -460,7 +462,11 @@ def test_post_with_independent_party_position_treats_it_as_opposition(
     )
     PartyPositionTimeFrame.objects.create_for(pos, valid_from=dt(2020))
 
-    response = admin_client.post("/api/v1/simulation/")
+    response = admin_client.post(
+        "/api/v1/simulation/",
+        data=json.dumps({"simulationStartDate": "2022-01-01"}),
+        content_type="application/json",
+    )
 
     parliament = response.json()["params"][1]["parliament"]
     swing_mps = [mp for mp in parliament["members"] if mp["partyLabel"] == "swing"]
@@ -517,3 +523,92 @@ def test_get_simulation_historic_votes_align_with_dynamic_person_and_synthetic_i
     vote_keys = set(data["results"][0]["votes"])
     assert str(pm.id) in minister_ids
     assert vote_keys <= minister_ids
+
+
+def test_post_defaults_start_date_and_timestamp_generator(admin_client):
+    response = admin_client.post("/api/v1/simulation/")
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["simulationStartDate"] == default_simulation_start_date().isoformat()
+    assert (
+        data["timestampGenerator"]
+        == "simulator.timestamps.FixedDeltaTimestampGenerator"
+    )
+    assert data["timestampGeneratorKwargs"] is None
+
+
+def test_post_accepts_custom_start_date_and_interval_kwargs(admin_client):
+    response = admin_client.post(
+        "/api/v1/simulation/",
+        data=json.dumps(
+            {
+                "simulationStartDate": "2018-05-01",
+                "timestampGeneratorKwargs": {"days": 30},
+            }
+        ),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["simulationStartDate"] == "2018-05-01"
+    assert data["timestampGeneratorKwargs"] == {"days": 30}
+    sim = Simulation.objects.get(pk=data["id"])
+    assert sim.simulation_start_date == date(2018, 5, 1)
+    assert sim.timestamp_generator_kwargs == FixedDeltaGeneratorKwargs(days=30)
+
+
+@pytest.mark.parametrize(
+    "bad_kwargs",
+    [
+        {"days": 0},
+        {"days": -5},
+        {"unknown": 1},
+        [1, 2],
+    ],
+)
+def test_post_rejects_invalid_timestamp_generator_kwargs(admin_client, bad_kwargs):
+    response = admin_client.post(
+        "/api/v1/simulation/",
+        data=json.dumps({"timestampGeneratorKwargs": bad_kwargs}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert "timestamp_generator_kwargs" in response.json()
+
+
+def test_post_accepts_explicit_null_timestamp_generator_kwargs(admin_client):
+    response = admin_client.post(
+        "/api/v1/simulation/",
+        data=json.dumps({"timestampGeneratorKwargs": None}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 201
+    assert response.json()["timestampGeneratorKwargs"] is None
+
+
+def test_list_exposes_start_date_and_generator_config(admin_client):
+    admin_client.post(
+        "/api/v1/simulation/",
+        data=json.dumps(
+            {
+                "simulationStartDate": "2019-03-10",
+                "timestampGeneratorKwargs": {"days": 45},
+            }
+        ),
+        content_type="application/json",
+    )
+
+    response = admin_client.get("/api/v1/simulation/")
+
+    assert response.status_code == 200
+    item = response.json()[0]
+    assert item["simulationStartDate"] == "2019-03-10"
+    assert (
+        item["timestampGenerator"]
+        == "simulator.timestamps.FixedDeltaTimestampGenerator"
+    )
+    assert item["timestampGeneratorKwargs"] == {"days": 45}
