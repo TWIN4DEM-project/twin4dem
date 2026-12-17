@@ -1,3 +1,4 @@
+from pathlib import Path
 from urllib.parse import quote
 
 import pytest
@@ -6,6 +7,7 @@ from django.test import AsyncClient
 from twin4dem.config import build_redis_url
 from twin4dem.config import parse_bool_env
 from twin4dem.config import parse_csv_env
+from twin4dem.config import parse_path_env
 
 
 @pytest.mark.parametrize(
@@ -87,3 +89,34 @@ async def test_static_assets_are_served_when_debug_is_false(settings, tmp_path):
 
     assert response.status_code == 200
     assert b"color: #000" in body
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, Path("/default/baseline.json.gz")),
+        ("", Path("/default/baseline.json.gz")),
+        ("   ", Path("/default/baseline.json.gz")),
+        ("/custom/fixture.json.gz", Path("/custom/fixture.json.gz")),
+    ],
+)
+def test_parse_path_env_resolves_configured_or_fallback_path(
+    monkeypatch, raw, expected
+):
+    if raw is None:
+        monkeypatch.delenv("TWIN4DEM_TEST_PATH", raising=False)
+    else:
+        monkeypatch.setenv("TWIN4DEM_TEST_PATH", raw)
+
+    assert (
+        parse_path_env("TWIN4DEM_TEST_PATH", Path("/default/baseline.json.gz"))
+        == expected
+    )
+
+
+def test_auto_seed_settings_defaults(settings):
+    expected_path = Path(settings.BASE_DIR) / "common" / "fixtures" / "baseline.json.gz"
+
+    assert settings.AUTO_SEED is False
+    assert settings.AUTO_SEED_FIXTURE_PATH == expected_path
+    assert "common" in settings.LOGGING["loggers"]

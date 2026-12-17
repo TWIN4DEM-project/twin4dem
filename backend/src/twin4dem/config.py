@@ -6,6 +6,7 @@ be unit tested without reloading Django's global settings module.
 
 from collections.abc import Sequence
 import os
+from pathlib import Path
 from urllib.parse import quote
 
 _TRUTHY_VALUES = frozenset({"1", "true", "yes", "y"})
@@ -41,6 +42,19 @@ def parse_csv_env(name: str, fallback: Sequence[str] = ()) -> list[str]:
     raw = os.getenv(name, "")
     items = [x for entry in raw.split(",") if (x := entry.strip())]
     return items if items else list(fallback)
+
+
+def parse_path_env(name: str, fallback: Path) -> Path:
+    """Resolve a filesystem path from an environment variable.
+
+    Empty or whitespace-only values fall back to ``fallback``.
+
+    :param name: Environment variable name to inspect.
+    :param fallback: Default path used when ``name`` is unset or blank.
+    :returns: Configured :class:`pathlib.Path` or ``fallback``.
+    """
+    raw = os.getenv(name, "").strip()
+    return Path(raw) if raw else fallback
 
 
 def build_redis_url(
