@@ -94,7 +94,6 @@ export const SimulationSchema = z.object({
   socialInfluenceSusceptibility: z.number(),
   params: z.array(SimulationParamSchema),
   label: z.string(),
-  maxStepCount: z.number().optional(),
   results: z.array(StepResultSchema).optional(),
 });
 

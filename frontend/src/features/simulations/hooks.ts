@@ -35,10 +35,3 @@ export async function createRandomSimulation() {
   );
   return await SimulationSchema.parseAsync(response.data);
 }
-
-export async function createSimulationFromBatch(formData: FormData) {
-  const response = await axios.post("/api/v1/simulation/", formData, {
-    withCredentials: true,
-  });
-  return await SimulationSchema.parseAsync(response.data);
-}

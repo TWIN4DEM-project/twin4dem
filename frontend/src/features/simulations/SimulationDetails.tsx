@@ -86,9 +86,6 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
   const { stepNo, path, ministerVotes, mpVotes, courtVotes, aggrandisementPassed } =
     simulationState;
 
-  const [maxStepCount, setMaxStepCount] = useState(0);
-  const isActive = stepNo < maxStepCount;
-
   // websocket
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const wsUrl = simulationIdNo
@@ -118,9 +115,6 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
         simulationId: simulationIdNo,
         results: data.results || [],
       } as SimulationState;
-
-      // set max step count, default to infinity
-      setMaxStepCount(data?.maxStepCount ?? Infinity);
 
       handleSimulationStep(myData);
     }
@@ -262,12 +256,7 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
           className={`button button--outline`}
           onClick={() => send({ action: "step" })}
           aria-label={`Step ${stepNo + 1}`}
-          title={
-            isActive
-              ? `Proceed to step ${stepNo + 1} of the simulation`
-              : "Simulation steps exhausted"
-          }
-          disabled={!isActive}
+          title={`Proceed to step ${stepNo + 1} of the simulation`}
         >
           &#x23ED; Next Step ({`${stepNo + 1}`})
         </button>
