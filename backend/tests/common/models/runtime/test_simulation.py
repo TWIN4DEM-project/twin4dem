@@ -1,8 +1,9 @@
-from datetime import datetime, UTC
+from datetime import date
 
 import pytest
 from django.core.exceptions import ValidationError
 from django.db.models import RestrictedError
+from django.utils import timezone
 
 from common.models import (
     Country,
@@ -27,14 +28,59 @@ def test_create_simulation(test_settings, french_simulation):
 
 
 @pytest.mark.django_db
-def test_valid_at_defaults_to_now(test_settings, france, default_timeline):
-    before = datetime.now(UTC)
+def test_simulation_start_date_defaults_to_today_date(
+    test_settings, france, default_timeline
+):
+    before = timezone.localdate()
 
     simulation = Simulation.objects.create(
         user_settings=test_settings, country=france, timeline=default_timeline
     )
 
-    assert before <= simulation.valid_at <= datetime.now(UTC)
+    assert type(simulation.simulation_start_date) is date
+    assert before <= simulation.simulation_start_date <= timezone.localdate()
+
+
+@pytest.mark.django_db
+def test_simulation_optional_fields_default_to_none(
+    test_settings, france, default_timeline
+):
+    simulation = Simulation.objects.create(
+        user_settings=test_settings, country=france, timeline=default_timeline
+    )
+
+    assert simulation.timestamp_generator is None
+    assert simulation.step_count is None
+
+
+@pytest.mark.django_db
+def test_simulation_persists_timestamp_generator_and_step_count(
+    test_settings, france, default_timeline
+):
+    simulation = Simulation.objects.create(
+        user_settings=test_settings,
+        country=france,
+        timeline=default_timeline,
+        timestamp_generator="simulator.timestamps.FixedDeltaTimestampGenerator",
+        step_count=10,
+    )
+    simulation.refresh_from_db()
+
+    assert (
+        simulation.timestamp_generator
+        == "simulator.timestamps.FixedDeltaTimestampGenerator"
+    )
+    assert simulation.step_count == 10
+
+
+@pytest.mark.django_db
+def test_simulation_rejects_non_positive_step_count(french_simulation):
+    french_simulation.step_count = 0
+
+    with pytest.raises(ValidationError) as err_proxy:
+        french_simulation.full_clean()
+
+    assert "step_count" in err_proxy.value.message_dict
 
 
 @pytest.mark.django_db
@@ -79,3 +125,9 @@ def test_deleting_settings_deletes_simulations(test_settings, french_simulation)
 
 def test_simulation_with_a_matching_context_passes_clean(french_simulation):
     french_simulation.clean()
+
+
+def test_simulation_without_user_settings_skips_context_ownership_check():
+    simulation = Simulation()
+
+    simulation.clean()
