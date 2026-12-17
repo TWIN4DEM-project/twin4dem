@@ -1,4 +1,6 @@
-from datetime import datetime
+"""Snapshot resolver producing API-ready institutional parameters per step."""
+
+from datetime import UTC, datetime, time
 from typing import Any
 
 from common.models import (
@@ -10,6 +12,7 @@ from common.models import (
     InstitutionKind,
     OfficeSpan,
     Simulation,
+    SimulationStep,
 )
 from simulator.db._generators import AgentGenerator
 from simulator.db._resolvers import (
@@ -49,18 +52,19 @@ class SimulationSnapshotResolver:
         self,
         *,
         step_no: int | None = None,
-        valid_at: datetime | None = None,
+        simulation_timestamp: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """Resolve all configured branches at the target or latest step.
 
         :param step_no: Optional step index override; defaults to the latest
-            logged step or ``1`` when no logs exist.
-        :param valid_at: Optional timestamp override; defaults to the latest
-            logged timestamp or ``simulation.valid_at``.
+            persisted step or ``1`` when no steps exist.
+        :param simulation_timestamp: Optional timestamp override; defaults to
+            the resolved ``SimulationStep.simulation_timestamp`` or midnight
+            UTC of ``simulation.simulation_start_date``.
         :returns: Ordered branch param entries for executive, legislative, and
             judiciary branches that have an institution or kind.
         """
-        step, at = self._resolve_point(step_no, valid_at)
+        step, at = self._resolve_point(step_no, simulation_timestamp)
         chamber = self._resolve_chamber(at)
         branches = (
             InstitutionBranch.EXECUTIVE,
@@ -73,31 +77,44 @@ class SimulationSnapshotResolver:
         return [entry for entry in entries if entry is not None]
 
     def _resolve_point(
-        self, step_no: int | None, valid_at: datetime | None
+        self, step_no: int | None, simulation_timestamp: datetime | None
     ) -> tuple[int, datetime]:
-        if step_no is not None and valid_at is not None:
-            return step_no, valid_at
-        latest = (
-            self._simulation.log.order_by("-step_no")
-            .only("step_no", "valid_at")
+        if step_no is not None and simulation_timestamp is not None:
+            return step_no, simulation_timestamp
+        step = self._find_step(step_no)
+        return (
+            self._pick_step(step_no, step),
+            self._pick_timestamp(simulation_timestamp, step),
+        )
+
+    def _find_step(self, step_no: int | None) -> SimulationStep | None:
+        if step_no is not None:
+            return self._simulation.steps.filter(step_no=step_no).first()
+        logged = (
+            self._simulation.steps.filter(log_entry__isnull=False)
+            .order_by("-step_no")
             .first()
         )
-        step = self._pick_step(step_no, latest)
-        at = self._pick_valid_at(valid_at, latest)
-        return step, at
+        if logged is not None:
+            return logged
+        return self._simulation.steps.order_by("-step_no").first()
 
     @staticmethod
-    def _pick_step(step_no: int | None, latest: Any) -> int:
+    def _pick_step(step_no: int | None, step: SimulationStep | None) -> int:
         if step_no is not None:
             return step_no
-        return latest.step_no if latest is not None else _INITIAL_STEP_NO
+        return step.step_no if step is not None else _INITIAL_STEP_NO
 
-    def _pick_valid_at(self, valid_at: datetime | None, latest: Any) -> datetime:
-        if valid_at is not None:
-            return valid_at
-        if latest is not None and latest.valid_at is not None:
-            return latest.valid_at
-        return self._simulation.valid_at
+    def _pick_timestamp(
+        self, simulation_timestamp: datetime | None, step: SimulationStep | None
+    ) -> datetime:
+        if simulation_timestamp is not None:
+            return simulation_timestamp
+        if step is not None:
+            return step.simulation_timestamp
+        return datetime.combine(
+            self._simulation.simulation_start_date, time.min, tzinfo=UTC
+        )
 
     def _resolve_chamber(self, at: datetime) -> Institution | None:
         try:

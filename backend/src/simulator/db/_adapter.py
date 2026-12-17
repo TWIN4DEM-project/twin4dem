@@ -1,3 +1,5 @@
+"""Database adapters converting persisted simulation steps into submodels."""
+
 from datetime import datetime
 from typing import Any
 
@@ -9,6 +11,7 @@ from common.models import (
     InstitutionBranch,
     OfficeSpan,
     Simulation,
+    SimulationStep,
     SimulationSubmodelLogEntry,
     SubmodelType,
 )
@@ -27,16 +30,30 @@ from simulator.legislative import Parliament
 
 
 class TemporalContextMixin:
+    """Resolve temporal simulation context from persisted ``SimulationStep`` rows."""
+
     @classmethod
     def _load_context(
-        cls, simulation_id: int, step_no: int | None, valid_at: datetime | None
+        cls, simulation_id: int, step_no: int | None
     ) -> tuple[Simulation, datetime, int]:
-        simulation = Simulation.objects.select_related(
-            "user_settings", "timeline", "country"
-        ).get(pk=simulation_id)
-        at = simulation.valid_at if valid_at is None else valid_at
-        step = 0 if step_no is None else step_no
-        return simulation, at, step
+        step = cls._load_step(simulation_id, step_no)
+        return step.simulation, step.simulation_timestamp, step.step_no
+
+    @classmethod
+    def _load_step(cls, simulation_id: int, step_no: int | None) -> SimulationStep:
+        qs = SimulationStep.objects.select_related(
+            "simulation__user_settings",
+            "simulation__timeline",
+            "simulation__country",
+        )
+        if step_no is not None:
+            return qs.get(simulation_id=simulation_id, step_no=step_no)
+        step = qs.filter(simulation_id=simulation_id).order_by("-step_no").first()
+        if step is None:
+            raise SimulationStep.DoesNotExist(
+                f"No SimulationStep found for simulation {simulation_id}."
+            )
+        return step
 
     @classmethod
     def _resolve_chamber(
@@ -74,15 +91,17 @@ class TemporalContextMixin:
 
 
 class PrevVotesFinder:
+    """Look up the most recent recorded votes for a submodel."""
+
     @classmethod
     def _get_prev_votes(
         cls, simulation: Simulation, submodel_type: SubmodelType
     ) -> dict[str, int]:
         latest_results = (
             SimulationSubmodelLogEntry.objects.filter(
-                submodel_type=submodel_type, log_entry__simulation=simulation
+                submodel_type=submodel_type, log_entry__step__simulation=simulation
             )
-            .order_by("-log_entry__step_no")
+            .order_by("-log_entry__step__step_no")
             .first()
         )
         if latest_results is not None:
@@ -93,15 +112,25 @@ class PrevVotesFinder:
 class GovernmentDbAdapter(
     GovernmentAdapter[int], PrevVotesFinder, TemporalContextMixin
 ):
+    """Build an executive :class:`Government` submodel from a simulation step."""
+
     def convert(
         self,
         simulation_id: int,
         *,
         step_no: int | None = None,
-        valid_at: datetime | None = None,
         **kwargs: Any,
     ) -> Government:
-        simulation, at, step = self._load_context(simulation_id, step_no, valid_at)
+        """Instantiate ``Government`` using the resolved step timestamp.
+
+        :param simulation_id: Target simulation primary key.
+        :param step_no: Optional 1-based step number; defaults to the latest
+            persisted ``SimulationStep`` when ``None``.
+        :returns: Configured :class:`Government` submodel.
+        :raises SimulationStep.DoesNotExist: If no matching ``SimulationStep``
+            exists in the database.
+        """
+        simulation, at, step = self._load_context(simulation_id, step_no)
         ministers, network = self._build_cabinet(simulation, at, step)
         return Government(
             pact=simulation.user_settings.legislative_path_probability,
@@ -133,15 +162,25 @@ class GovernmentDbAdapter(
 class ParliamentDbAdapter(
     ParliamentAdapter[int], PrevVotesFinder, TemporalContextMixin
 ):
+    """Build a legislative :class:`Parliament` submodel from a simulation step."""
+
     def convert(
         self,
         simulation_id: int,
         *,
         step_no: int | None = None,
-        valid_at: datetime | None = None,
         **kwargs: Any,
     ) -> Parliament:
-        simulation, at, step = self._load_context(simulation_id, step_no, valid_at)
+        """Instantiate ``Parliament`` using the resolved step timestamp.
+
+        :param simulation_id: Target simulation primary key.
+        :param step_no: Optional 1-based step number; defaults to the latest
+            persisted ``SimulationStep`` when ``None``.
+        :returns: Configured :class:`Parliament` submodel.
+        :raises SimulationStep.DoesNotExist: If no matching ``SimulationStep``
+            exists in the database.
+        """
+        simulation, at, step = self._load_context(simulation_id, step_no)
         resolved = InstitutionResolver(simulation).resolve(
             InstitutionBranch.LEGISLATIVE, at
         )
@@ -167,15 +206,25 @@ class ParliamentDbAdapter(
 
 
 class CouncilDbAdapter(CouncilAdapter[int], PrevVotesFinder, TemporalContextMixin):
+    """Build a judiciary :class:`Council` submodel from a simulation step."""
+
     def convert(
         self,
         simulation_id: int,
         *,
         step_no: int | None = None,
-        valid_at: datetime | None = None,
         **kwargs: Any,
     ) -> Council:
-        simulation, at, step = self._load_context(simulation_id, step_no, valid_at)
+        """Instantiate ``Council`` using the resolved step timestamp.
+
+        :param simulation_id: Target simulation primary key.
+        :param step_no: Optional 1-based step number; defaults to the latest
+            persisted ``SimulationStep`` when ``None``.
+        :returns: Configured :class:`Council` submodel.
+        :raises SimulationStep.DoesNotExist: If no matching ``SimulationStep``
+            exists in the database.
+        """
+        simulation, at, step = self._load_context(simulation_id, step_no)
         judges, network = self._build_court(simulation, at, step)
         return Council(
             judges=judges,
