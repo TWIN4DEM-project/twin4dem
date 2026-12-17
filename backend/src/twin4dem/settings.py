@@ -11,6 +11,7 @@ from twin4dem.auth.policy import normalize_allowed_email_domains
 from twin4dem.config import build_redis_url
 from twin4dem.config import parse_bool_env
 from twin4dem.config import parse_csv_env
+from twin4dem.config import parse_path_env
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -97,6 +98,11 @@ STEP_TIMESTAMP_GENERATOR = "simulator.timestamps.FixedDeltaTimestampGenerator"
 STEP_TIME_DELTA = timedelta(days=1)
 TIME_FRAME_LOOKUP_STRATEGY = "simulator.timeframes.MostRecentPastTimeFrameLookup"
 TIME_FRAME_SUBJECT_LOOKUP_STRATEGY = "simulator.timeframes.MostRecentPastSubjectLookup"
+AUTO_SEED = parse_bool_env("TWIN4DEM_BACKEND_AUTO_SEED", default=False)
+AUTO_SEED_FIXTURE_PATH = parse_path_env(
+    "TWIN4DEM_BACKEND_FIXTURE_PATH",
+    fallback=BASE_DIR / "common" / "fixtures" / "baseline.json.gz",
+)
 
 # API
 REST_FRAMEWORK = {
@@ -236,6 +242,6 @@ LOGGING = {
         "console": {"class": "logging.StreamHandler", "formatter": "timestamped"},
     },
     "loggers": {
-        "common.management": {"handlers": ["console"], "level": "INFO"},
+        "common": {"handlers": ["console"], "level": "INFO"},
     },
 }
