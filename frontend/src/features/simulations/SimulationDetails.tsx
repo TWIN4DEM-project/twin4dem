@@ -270,6 +270,12 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
               The cabinet was configured with an overall probability of&nbsp;
               <b>{cabinet.current?.probabilityFor}</b> to vote pro-aggrandisement.
             </p>
+            {data && (
+              <p className="simulationScheduleMeta">
+                Start date: <b>{data.simulationStartDate}</b> &middot; Step interval:{" "}
+                <b>{data.timestampGeneratorKwargs?.days ?? 90}</b> days
+              </p>
+            )}
           </div>
         </div>
       </div>
