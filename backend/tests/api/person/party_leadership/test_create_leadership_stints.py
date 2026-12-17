@@ -671,3 +671,134 @@ def test_create_stints_with_invalid_membership_saves_nothing(
     assert response.status_code == 409
     assert not test_person_one.leadership_stints.exists()
     assert not PartyLeadership.objects.filter(person=test_person_one).exists()
+
+
+@pytest.mark.parametrize(
+    "second_membership_start, expected_status",
+    [(2010, 201), (2011, 409)],
+    ids=["contiguous_memberships", "gap_between_memberships"],
+)
+def test_create_stint_with_consecutive_memberships(
+    admin_client,
+    test_person_one,
+    majority_party,
+    post,
+    dt,
+    make_stint_body,
+    make_party_member,
+    second_membership_start,
+    expected_status,
+):
+    make_party_member(
+        test_person_one,
+        majority_party,
+        valid_from=dt(2000),
+        valid_to=dt(2010),
+    )
+    make_party_member(
+        test_person_one,
+        majority_party,
+        valid_from=dt(second_membership_start),
+        valid_to=dt(2020),
+    )
+
+    response = post(
+        admin_client,
+        test_person_one.id,
+        make_stint_body(
+            majority_party,
+            validFrom=dt(2005).isoformat(),
+            validTo=dt(2015).isoformat(),
+        ),
+    )
+
+    assert response.status_code == expected_status
+    if expected_status == 201:
+        assert test_person_one.leadership_stints.count() == 1
+    else:
+        assert not test_person_one.leadership_stints.exists()
+
+
+@pytest.mark.parametrize(
+    "same_timelines, expected_status",
+    [(True, 201), (False, 409)],
+    ids=["continuous_on_all_timelines", "split_across_timelines"],
+)
+def test_create_stint_with_consecutive_memberships_on_timelines(
+    admin_client,
+    test_person_one,
+    majority_party,
+    default_timeline,
+    alternate_timeline,
+    post,
+    dt,
+    make_stint_body,
+    make_party_member,
+    same_timelines,
+    expected_status,
+):
+    timelines = [default_timeline, alternate_timeline]
+
+    make_party_member(
+        test_person_one,
+        majority_party,
+        valid_from=dt(2000),
+        valid_to=dt(2010),
+        timelines=timelines if same_timelines else [default_timeline],
+    )
+    make_party_member(
+        test_person_one,
+        majority_party,
+        valid_from=dt(2010),
+        valid_to=dt(2020),
+        timelines=timelines if same_timelines else [alternate_timeline],
+    )
+
+    response = post(
+        admin_client,
+        test_person_one.id,
+        make_stint_body(
+            majority_party,
+            validFrom=dt(2005).isoformat(),
+            validTo=dt(2015).isoformat(),
+            timelineIds=[default_timeline.id, alternate_timeline.id],
+        ),
+    )
+
+    assert response.status_code == expected_status
+    if expected_status == 201:
+        assert test_person_one.leadership_stints.count() == 1
+    else:
+        assert not test_person_one.leadership_stints.exists()
+
+
+def test_create_stint_with_unbounded_consecutive_memberships(
+    admin_client,
+    test_person_one,
+    majority_party,
+    post,
+    dt,
+    make_stint_body,
+    make_party_member,
+):
+    make_party_member(
+        test_person_one,
+        majority_party,
+        valid_from=None,
+        valid_to=dt(2010),
+    )
+    make_party_member(
+        test_person_one,
+        majority_party,
+        valid_from=dt(2010),
+        valid_to=None,
+    )
+
+    response = post(
+        admin_client,
+        test_person_one.id,
+        make_stint_body(majority_party, validFrom=None, validTo=None),
+    )
+
+    assert response.status_code == 201
+    assert test_person_one.leadership_stints.count() == 1

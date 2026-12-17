@@ -1,9 +1,7 @@
-from django.core.exceptions import ValidationError
 
 from common.models import (
     PartyLeadership,
     PartyLeadershipStint,
-    PartyMembership,
     Person,
 )
 
@@ -64,24 +62,6 @@ class PartyLeadershipStintInputSerializer(PartyTimeFrameInputSerializer):
     class Meta(PartyTimeFrameInputSerializer.Meta):
         model = PartyLeadershipStint
 
-    @staticmethod
-    def validate_membership(person, attrs):
-        """Ensure the person is a valid member of the party
-        throughout the leadership stint.
-        """
-        if not PartyMembership.objects.covers_leadership_stint(
-            person=person,
-            party=attrs["party"],
-            timelines=attrs.get("timelines") or [],
-            valid_from=attrs.get("valid_from"),
-            valid_to=attrs.get("valid_to"),
-        ):
-            raise ValidationError(
-                "The person must be a valid member of the party "
-                "on all applicable timelines throughout the "
-                "entire leadership stint."
-            )
-
 
 class PartyLeadershipCreateSerializer(LCCModelSerializer):
     """Serialize multiple leadership stints to be added to a person's career.
@@ -113,9 +93,6 @@ class PartyLeadershipCreateSerializer(LCCModelSerializer):
         """
         person = validated_data["person"]
         stints = validated_data["stints"]
-
-        for attrs in stints:
-            PartyLeadershipStintInputSerializer.validate_membership(person, attrs)
 
         leadership, _ = PartyLeadership.objects.get_or_create(person=person)
 

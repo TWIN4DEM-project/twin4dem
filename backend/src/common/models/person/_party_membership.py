@@ -14,44 +14,6 @@ from ._person_relation import PersonRelationModel
 
 
 class PartyMembershipQuerySet(TimeFrameSubjectQuerySet):
-    def covers_leadership_stint(
-        self,
-        person,
-        party: Party,
-        timelines: list[VirtualTimeline],
-        valid_from=None,
-        valid_to=None,
-    ) -> bool:
-        """Check whether membership covers the entire leadership stint
-        on all requested timelines.
-        """
-        periods = PartyMembershipPeriod.objects.filter(
-            subject__in=self.filter(person=person),
-            party=party,
-        )
-
-        if valid_from is None:
-            periods = periods.filter(valid_from__isnull=True)
-        else:
-            periods = periods.filter(
-                Q(valid_from__isnull=True) | Q(valid_from__lte=valid_from)
-            )
-
-        if valid_to is None:
-            periods = periods.filter(valid_to__isnull=True)
-        else:
-            periods = periods.filter(
-                Q(valid_to__isnull=True) | Q(valid_to__gte=valid_to)
-            )
-
-        if not timelines:
-            return periods.filter(timelines__isnull=True).exists()
-
-        return all(
-            periods.filter(Q(timelines=timeline) | Q(timelines__isnull=True)).exists()
-            for timeline in timelines
-        )
-
     def related_positions(
         self,
         parties: models.QuerySet[Party] | None = None,

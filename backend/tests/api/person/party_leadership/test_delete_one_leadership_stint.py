@@ -1,9 +1,9 @@
+
 from collections.abc import Callable
 
 import pytest
 from django.http import HttpResponse
 from django.urls import reverse
-
 
 pytestmark = pytest.mark.django_db
 
@@ -44,8 +44,9 @@ def test_delete_stint_keeps_other_stints_of_person(
     first = make_party_leader(
         test_person_one, majority_party, valid_from=dt(2000), valid_to=dt(2010)
     )
-    second = first.subject.stints.occupy(
-        first.subject, dt(2020), dt(2030), (), party=majority_party
+
+    second = make_party_leader(
+        test_person_one, majority_party, valid_from=dt(2020), valid_to=dt(2030)
     )
 
     delete(admin_client, test_person_one.id, first.id)
