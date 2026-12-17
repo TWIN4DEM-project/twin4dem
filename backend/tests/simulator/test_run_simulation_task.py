@@ -30,10 +30,12 @@ def test_run_n_simulations_creates_steps_and_expected_chains(
     expected_timestamps = []
     for offset in range(step_count):
         next_step = simulation.current_step + offset + 1
-        expected_timestamps.append(base_ts + (next_step - 1) * settings.STEP_TIME_DELTA)
+        step_ts = base_ts + (next_step - 1) * settings.STEP_TIME_DELTA
+        expected_timestamps.append(step_ts)
         step_input = SimulationStepResult(
             step_no=next_step,
             simulation_id=simulation.id,
+            simulation_timestamp=step_ts,
             results=[],
         ).model_dump(mode="json", by_alias=True)
         expected_calls.append(

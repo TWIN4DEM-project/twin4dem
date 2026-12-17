@@ -123,12 +123,13 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
     """Serialize simulation details alongside the latest step's vote results."""
 
     results = serializers.SerializerMethodField()
+    simulation_timestamp = serializers.SerializerMethodField()
 
     class Meta(SimulationSerializer.Meta):
         """Serializer model and historic-vote field mapping."""
 
         model = Simulation
-        fields = SimulationSerializer.Meta.fields + ["results"]
+        fields = SimulationSerializer.Meta.fields + ["results", "simulation_timestamp"]
 
     def _latest_log(self, obj: Simulation) -> SimulationLogEntry | None:
         cache = getattr(self, "_cached_logs", None)
@@ -199,6 +200,17 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
         court = self._get_result(log_entry, SubmodelType.JUDICIARY)
 
         return [result for result in [cabinet, parliament, court] if result is not None]
+
+    def get_simulation_timestamp(self, obj: Simulation) -> str | None:
+        """Return the ISO-8601 timestamp of the latest logged simulation step.
+
+        :param obj: Simulation instance being serialized.
+        :returns: ISO-8601 timestamp string, or ``None`` if no steps are logged.
+        """
+        log_entry = self._latest_log(obj)
+        if log_entry is None:
+            return None
+        return log_entry.step.simulation_timestamp.isoformat()
 
 
 class SimulationPatchSerializer(LCCModelSerializer):

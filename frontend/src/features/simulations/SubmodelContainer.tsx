@@ -18,6 +18,14 @@ interface SubmodelContainerProps {
   path: "legislative act" | "decree" | null | undefined;
   aggrandizementPassed: null | boolean;
   step: number;
+  simulationTimestamp?: string | null;
+}
+
+function formatUtcDate(timestamp?: string | null): string {
+  if (!timestamp) return "-";
+  const parsed = new Date(timestamp);
+  if (Number.isNaN(parsed.getTime())) return "-";
+  return parsed.toISOString().slice(0, 10);
 }
 
 export function SubmodelContainer({
@@ -28,12 +36,16 @@ export function SubmodelContainer({
   path,
   aggrandizementPassed,
   step,
+  simulationTimestamp,
 }: SubmodelContainerProps) {
   return (
     <>
       <div className="votingOutcome">
         <div>
           Path: <strong>{path ?? "-"}</strong>
+        </div>
+        <div>
+          Step Time: <strong>{formatUtcDate(simulationTimestamp)}</strong>
         </div>
         <div>
           Voting Outcome:{" "}

@@ -523,6 +523,18 @@ def test_get_simulation_historic_votes_align_with_dynamic_person_and_synthetic_i
     vote_keys = set(data["results"][0]["votes"])
     assert str(pm.id) in minister_ids
     assert vote_keys <= minister_ids
+    assert data["simulationTimestamp"] == "2022-01-01T00:00:00+00:00"
+
+
+def test_get_simulation_with_historic_votes_returns_null_timestamp_when_unstepped(
+    admin_client,
+):
+    sim_id = admin_client.post("/api/v1/simulation/").json()["id"]
+
+    response = admin_client.get(f"/api/v1/simulation/{sim_id}/?withHistoricVotes=true")
+
+    assert response.status_code == 200
+    assert response.json()["simulationTimestamp"] is None
 
 
 def test_post_defaults_start_date_and_timestamp_generator(admin_client):

@@ -16,6 +16,7 @@ const SimulationIdParamSchema = z.coerce.number().int().positive();
 
 type SimulationDetailsState = {
   stepNo: number;
+  simulationTimestamp: string | null;
   ministerVotes: MinisterVote[];
   mpVotes: MemberVote[];
   courtVotes: JudgeVote[];
@@ -77,14 +78,22 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
   // simulation state
   const [simulationState, setSimulationState] = useState<SimulationDetailsState>({
     stepNo: 0,
+    simulationTimestamp: null,
     ministerVotes: [],
     mpVotes: [],
     courtVotes: [],
     path: undefined,
     aggrandisementPassed: null,
   });
-  const { stepNo, path, ministerVotes, mpVotes, courtVotes, aggrandisementPassed } =
-    simulationState;
+  const {
+    stepNo,
+    simulationTimestamp,
+    path,
+    ministerVotes,
+    mpVotes,
+    courtVotes,
+    aggrandisementPassed,
+  } = simulationState;
 
   // websocket
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -113,6 +122,7 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
       const myData = {
         stepNo: data.currentStep,
         simulationId: simulationIdNo,
+        simulationTimestamp: data.simulationTimestamp ?? null,
         results: data.results || [],
       } as SimulationState;
 
@@ -122,7 +132,9 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
 
   // handle one simulation step
   const handleSimulationStep = (data: SimulationState) => {
-    const newSimulationState: SimulationDetailsStatePartialType = {};
+    const newSimulationState: SimulationDetailsStatePartialType = {
+      simulationTimestamp: data.simulationTimestamp ?? null,
+    };
 
     // calculate cabinet data
     const cabinet = data.results.find((r) => r.type === "cabinet");
@@ -289,6 +301,7 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
         aggrandizementPassed={aggrandisementPassed}
         path={path}
         stepNo={stepNo}
+        simulationTimestamp={simulationTimestamp}
       />
     </div>
   );

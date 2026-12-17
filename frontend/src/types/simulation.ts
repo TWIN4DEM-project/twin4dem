@@ -108,6 +108,7 @@ export const SimulationSchema = z.object({
   params: z.array(SimulationParamSchema),
   label: z.string(),
   results: z.array(StepResultSchema).optional(),
+  simulationTimestamp: z.string().nullable().optional(),
 });
 
 export type Minister = z.infer<typeof MinisterSchema>;

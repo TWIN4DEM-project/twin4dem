@@ -1,5 +1,6 @@
 """Pydantic DTOs for submodel and step execution results."""
 
+from datetime import datetime
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -38,4 +39,5 @@ class SimulationStepResult(BaseModel):
     )
     step_no: int
     simulation_id: int
+    simulation_timestamp: datetime | None = None
     results: list[ExecutiveSubmodelResult | VbarSubmodelResult]
