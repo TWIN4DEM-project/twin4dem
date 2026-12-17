@@ -3,8 +3,8 @@ from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.schemas import AutoSchema
 
-from common.models import UserSettings, Simulation
-from .serializers import UserSettingsSerializer, SimulationLogSerializer
+from common.models import Simulation, SimulationLogEntry, UserSettings
+from .serializers import SimulationLogSerializer, UserSettingsSerializer
 
 
 @api_view(["GET"])
@@ -33,17 +33,20 @@ def get_settings(req, settings_id):
 def get_simulation_log(req, simulation_id):
     """Retrieve the results of the last N steps of a simulation.
 
-    :param req: incoming HTTP request
-    :param simulation_id: the ID of the simulation
+    :param req: Incoming HTTP request with optional ``max_steps`` query
+        parameter.
+    :param simulation_id: Primary key of the target simulation.
+    :returns: Serialized log entries ordered from newest step to oldest.
+    :raises NotFound: If no simulation matches ``simulation_id``.
     """
     max_steps = int(req.query_params.get("max_steps", 20))
-    try:
-        qs = (
-            Simulation.objects.get(pk=simulation_id)
-            .log.filter(simulation_id=simulation_id)
-            .order_by("-step_no")[:max_steps]
-        )
-        serializer = SimulationLogSerializer(qs, many=True)
-        return Response(serializer.data)
-    except Simulation.DoesNotExist:
+    if not Simulation.objects.filter(pk=simulation_id).exists():
         raise NotFound(detail=f"simulation {simulation_id} not found")
+    qs = (
+        SimulationLogEntry.objects.filter(step__simulation_id=simulation_id)
+        .select_related("step")
+        .prefetch_related("submodels")
+        .order_by("-step__step_no")[:max_steps]
+    )
+    serializer = SimulationLogSerializer(qs, many=True)
+    return Response(serializer.data)

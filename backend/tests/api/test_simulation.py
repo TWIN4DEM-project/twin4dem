@@ -1,3 +1,4 @@
+from datetime import UTC, date, datetime
 import json
 import math
 
@@ -15,6 +16,7 @@ from common.models import (
     Person,
     Simulation,
     SimulationLogEntry,
+    SimulationStep,
     SimulationSubmodelLogEntry,
     SubmodelType,
     UserSettings,
@@ -236,9 +238,13 @@ def create_simulation_with_steps(admin_client, steps):
         else:
             aggrandisement_path = "legislative act"
 
-        log = SimulationLogEntry.objects.create(
+        sim_step = SimulationStep.objects.create(
             simulation_id=data["id"],
             step_no=i + 1,
+            simulation_timestamp=datetime(2026, 1, 1 + i, tzinfo=UTC),
+        )
+        log = SimulationLogEntry.objects.create(
+            step=sim_step,
             approved=True,
             last_decision_type=step,
             aggrandisement_path=aggrandisement_path,
@@ -482,16 +488,19 @@ def test_get_simulation_historic_votes_align_with_dynamic_person_and_synthetic_i
         user_settings=user_settings,
         country=country,
         timeline=user_settings.timelines.first(),
-        valid_at=dt(2022),
+        simulation_start_date=date(2022, 1, 1),
         current_step=1,
     )
-    log = SimulationLogEntry.objects.create(
+    step = SimulationStep.objects.create(
         simulation=sim,
         step_no=1,
+        simulation_timestamp=dt(2022),
+    )
+    log = SimulationLogEntry.objects.create(
+        step=step,
         approved=True,
         last_decision_type=SubmodelType.EXECUTIVE,
         aggrandisement_path="decree",
-        valid_at=dt(2022),
     )
     SimulationSubmodelLogEntry.objects.create(
         log_entry=log,
