@@ -1,22 +1,21 @@
-import os
 from typing import Literal
 
-from django.db.models import Max
 from rest_framework import serializers
 
 from api.serializers._base import LCCModelSerializer
 from common.models import (
+    PathSubmodelInfo,
     Simulation,
     SimulationLogEntry,
-    PathSubmodelInfo,
-    VbarSubmodelInfo,
     SubmodelType,
-    AggrandisementUnit,
+    VbarSubmodelInfo,
 )
 from simulator.db import SimulationSnapshotResolver
 
 
 class SimulationListSerializer(LCCModelSerializer):
+    """Serialize summary simulation metadata for list views."""
+
     label = serializers.SerializerMethodField()
 
     class Meta:
@@ -31,15 +30,12 @@ class SimulationListSerializer(LCCModelSerializer):
         ]
 
     def get_label(self, obj: Simulation):
-        if (b := obj.batch.first()) is None:
-            return f"random simulation {obj.id}"
-        else:
-            batch_text = str(b) if b.file_name else f"batch {b}"
-            return f"user simulation {obj.id}{os.linesep}{batch_text}"
+        return f"random simulation {obj.id}"
 
 
 class SimulationSerializer(SimulationListSerializer):
-    max_step_count = serializers.SerializerMethodField()
+    """Serialize full simulation details with dynamically resolved params."""
+
     params = serializers.SerializerMethodField()
 
     class Meta:
@@ -54,30 +50,10 @@ class SimulationSerializer(SimulationListSerializer):
             "social_influence_susceptibility",
             "params",
             "label",
-            "max_step_count",
         ]
-
-    def get_max_step_count(self, obj: Simulation):
-        b = obj.batch.first()
-        if b is None:
-            return None
-        return AggrandisementUnit.objects.filter(batch=b).aggregate(
-            max_step_no=Max("step_no")
-        )["max_step_no"]
 
     def get_params(self, obj: Simulation):
         return SimulationSnapshotResolver(obj).resolve()
-
-    def to_internal_value(self, data):
-        return super().to_internal_value(data)
-
-    def to_representation(self, instance):
-        representation = super().to_representation(instance)
-
-        if "maxStepCount" in representation and representation["maxStepCount"] is None:
-            representation.pop("maxStepCount")
-
-        return representation
 
 
 SubmodelTypeLiteral = Literal[
@@ -86,6 +62,8 @@ SubmodelTypeLiteral = Literal[
 
 
 class SimulationWithVoteStateSerializer(SimulationSerializer):
+    """Serialize simulation details alongside the latest step's vote results."""
+
     results = serializers.SerializerMethodField()
 
     class Meta(SimulationSerializer.Meta):
@@ -111,9 +89,8 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
             step_no=log_entry.step_no, valid_at=log_entry.valid_at
         )
 
-    def _get_result(
-        self, log_entry: SimulationLogEntry, submodel_type: SubmodelTypeLiteral
-    ):
+    @staticmethod
+    def _get_result(log_entry: SimulationLogEntry, submodel_type: SubmodelTypeLiteral):
         for submodel in log_entry.submodels.all():
             if submodel.submodel_type == submodel_type:
                 additional_info: VbarSubmodelInfo | PathSubmodelInfo = (
@@ -131,7 +108,6 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
                         if submodel.submodel_type == SubmodelType.LEGISLATIVE
                         else "court"
                     )
-
                 else:
                     result["path"] = additional_info.path
                     result["type"] = "cabinet"
@@ -151,6 +127,8 @@ class SimulationWithVoteStateSerializer(SimulationSerializer):
 
 
 class SimulationPatchSerializer(LCCModelSerializer):
+    """Validate partial simulation status updates."""
+
     class Meta:
         model = Simulation
         fields = ["status"]

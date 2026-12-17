@@ -1,8 +1,7 @@
 from caseswitcher import to_snake
-from django.db.models import RestrictedError, QuerySet
+from django.db.models import QuerySet
 from django.utils import timezone
-from rest_framework import permissions, routers, serializers, status, viewsets
-from rest_framework.exceptions import APIException
+from rest_framework import permissions, routers, serializers, viewsets
 
 from api.serializers import (
     AllowedTimelineField,
@@ -11,12 +10,6 @@ from api.serializers import (
     PartySerializer,
 )
 from common.models import Party, PartyPosition, PartyPositionType
-
-
-class PartyInUse(APIException):
-    status_code = status.HTTP_409_CONFLICT
-    default_code = "party_in_use"
-    default_detail = "The party has agents in simulations and cannot be deleted."
 
 
 class CanAddNestedPositions(permissions.BasePermission):
@@ -104,12 +97,6 @@ class PartyViewSet(viewsets.ModelViewSet):
 
     def get_serializer_context(self):
         return {**super().get_serializer_context(), "timeline": self.timeline}
-
-    def perform_destroy(self, instance):
-        try:
-            instance.delete()
-        except RestrictedError as e:
-            raise PartyInUse() from e
 
 
 router = routers.SimpleRouter()

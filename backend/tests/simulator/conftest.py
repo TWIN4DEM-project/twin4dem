@@ -38,11 +38,6 @@ def simulation(executive_simulation):
 
 
 @pytest.fixture
-def cabinet(simulation, simulation_institution):
-    return simulation_institution(simulation, InstitutionBranch.EXECUTIVE)
-
-
-@pytest.fixture
 def approved(request):
     return bool(getattr(request, "param", False))
 

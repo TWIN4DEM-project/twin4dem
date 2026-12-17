@@ -1,17 +1,9 @@
-from django.db.models import RestrictedError
-from rest_framework import permissions, routers, serializers, status, viewsets
-from rest_framework.exceptions import APIException
+from rest_framework import permissions, routers, serializers, viewsets
 
 from api.serializers import InstitutionSerializer
 from common.models import Institution, InstitutionBranch
 
 from ._batch import BatchCreateMixin
-
-
-class InstitutionInUse(APIException):
-    status_code = status.HTTP_409_CONFLICT
-    default_code = "institution_in_use"
-    default_detail = "The institution is used in simulations and cannot be deleted."
 
 
 class InstitutionFilter(serializers.Serializer):
@@ -43,12 +35,6 @@ class InstitutionViewSet(BatchCreateMixin, viewsets.ModelViewSet):
             filters.is_valid(raise_exception=True)
             institutions = institutions.filter(**filters.validated_data)
         return institutions
-
-    def perform_destroy(self, instance):
-        try:
-            instance.delete()
-        except RestrictedError as e:
-            raise InstitutionInUse() from e
 
 
 router = routers.SimpleRouter()

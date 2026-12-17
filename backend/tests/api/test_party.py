@@ -14,7 +14,6 @@ from common.models import (
     Party,
     PartyPosition,
     PartyPositionType,
-    Simulation,
     PartyPositionTimeFrame,
     VirtualTimeline,
 )
@@ -822,34 +821,6 @@ def test_delete_deletes_positions_and_time_frames(admin_client, psd, parliament)
     assert not Party.objects.filter(pk=psd.pk).exists()
     assert not PartyPosition.objects.filter(pk=position.pk).exists()
     assert not PartyPositionTimeFrame.objects.of(position).exists()
-
-
-@pytest.mark.parametrize(
-    "simulation, agents",
-    [
-        ("judiciary_log_simulation", "ministers"),
-        ("legislative_log_simulation", "mps"),
-        ("judiciary_log_simulation", "judges"),
-    ],
-)
-@pytest.mark.parametrize("status", Simulation.Status.values)
-def test_delete_party_with_agents_in_simulations_409(
-    request, admin_client, majority_party, simulation, agents, status
-):
-    simulation = request.getfixturevalue(simulation)
-    Simulation.objects.filter(pk=simulation.pk).update(status=status)
-    for other in {"ministers", "mps", "judges"} - {agents}:
-        getattr(majority_party, other).all().delete()
-    assert getattr(majority_party, agents).exists()
-
-    response = admin_client.delete(detail_url(majority_party.id))
-
-    assert response.status_code == 409
-    assert response.json() == {
-        "detail": "The party has agents in simulations and cannot be deleted."
-    }
-    assert Party.objects.filter(pk=majority_party.pk).exists()
-    assert majority_party.positions.exists()
 
 
 @pytest.mark.parametrize(

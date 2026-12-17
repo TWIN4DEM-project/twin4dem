@@ -8,7 +8,6 @@ from common.models import (
     InstitutionBranch,
     InstitutionKind,
     Simulation,
-    SimulationInstitution,
 )
 
 
@@ -49,25 +48,4 @@ def french_simulation(test_settings, france, default_timeline) -> Simulation:
         country=france,
         timeline=default_timeline,
         valid_at=datetime(2021, 1, 1, tzinfo=UTC),
-    )
-
-
-@pytest.fixture
-def cabinet_seat(french_simulation, cabinet) -> SimulationInstitution:
-    return SimulationInstitution.objects.create(
-        simulation=french_simulation, institution=cabinet
-    )
-
-
-@pytest.fixture
-def chamber_seat(french_simulation, assemblee) -> SimulationInstitution:
-    return SimulationInstitution.objects.create(
-        simulation=french_simulation, institution=assemblee
-    )
-
-
-@pytest.fixture
-def court_seat(french_simulation, court) -> SimulationInstitution:
-    return SimulationInstitution.objects.create(
-        simulation=french_simulation, institution=court
     )

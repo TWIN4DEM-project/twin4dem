@@ -7,10 +7,7 @@ from django.db.models import RestrictedError
 from common.models import (
     Country,
     Institution,
-    InstitutionBranch,
     Simulation,
-    SimulationInstitution,
-    InstitutionTimeFrame,
     UserSettings,
 )
 
@@ -73,115 +70,12 @@ def test_simulated_timeline_cannot_be_deleted(french_simulation, default_timelin
 
 
 @pytest.mark.django_db
-def test_deleting_settings_deletes_simulations(
-    test_settings, french_simulation, cabinet_seat
-):
+def test_deleting_settings_deletes_simulations(test_settings, french_simulation):
     test_settings.delete()
 
     assert not Simulation.objects.exists()
-    assert not SimulationInstitution.objects.exists()
     assert not Institution.objects.exists()
-
-
-# --- SimulationInstitution ------------------------------------------------------
-
-
-@pytest.mark.django_db
-def test_simulation_has_one_institution_per_branch(
-    french_simulation, cabinet_seat, chamber_seat, court_seat
-):
-    institutions = {
-        seat.institution.kind.branch: seat.institution.label
-        for seat in french_simulation.institutions.all()
-    }
-
-    assert institutions == {
-        InstitutionBranch.EXECUTIVE: "Castex",
-        InstitutionBranch.LEGISLATIVE: "RN2022",
-        InstitutionBranch.JUDICIARY: "CC",
-    }
-
-
-@pytest.mark.django_db
-def test_simulation_institution_valid(french_simulation, cabinet):
-    seat = SimulationInstitution(simulation=french_simulation, institution=cabinet)
-
-    seat.full_clean()
-
-
-@pytest.mark.django_db
-def test_second_institution_of_same_kind_rejected(
-    french_simulation, cabinet_seat, french_taxonomy
-):
-    other_cabinet = Institution.objects.create(
-        kind=french_taxonomy[InstitutionBranch.EXECUTIVE],
-        label="Philippe II",
-        size=15,
-    )
-    seat = SimulationInstitution(
-        simulation=french_simulation, institution=other_cabinet
-    )
-
-    with pytest.raises(ValidationError) as err_proxy:
-        seat.full_clean()
-
-    assert err_proxy.value.message_dict == {
-        "institution": ["The simulation already has a cabinet."]
-    }
-
-
-@pytest.mark.django_db
-def test_institution_must_belong_to_simulated_country(test_settings, french_simulation):
-    belgium = Country.objects.create(user_settings=test_settings, name="Belgium")
-    belgian_cabinet = Institution.objects.create(
-        kind=belgium.institution_kinds.create(
-            branch=InstitutionBranch.EXECUTIVE, institution_name="government", size=15
-        ),
-        label="De Croo",
-        size=15,
-    )
-    seat = SimulationInstitution(
-        simulation=french_simulation, institution=belgian_cabinet
-    )
-
-    with pytest.raises(ValidationError) as err_proxy:
-        seat.full_clean()
-
-    assert err_proxy.value.message_dict == {
-        "institution": ["The institution must belong to the simulated country."]
-    }
-
-
-@pytest.mark.django_db
-def test_institution_must_be_active_at_simulated_time(french_simulation, cabinet):
-    InstitutionTimeFrame.objects.occupy(
-        cabinet,
-        valid_from=datetime(2022, 5, 16, tzinfo=UTC),
-        valid_to=datetime(2024, 1, 9, tzinfo=UTC),
-    )
-    seat = SimulationInstitution(simulation=french_simulation, institution=cabinet)
-
-    with pytest.raises(ValidationError) as err_proxy:
-        seat.full_clean()
-
-    assert err_proxy.value.message_dict == {
-        "institution": [
-            "'Castex' is not active on timeline 'default' at 2021-01-01 00:00:00+00:00."
-        ]
-    }
-
-
-@pytest.mark.django_db
-def test_simulated_institution_cannot_be_deleted(cabinet, cabinet_seat):
-    with pytest.raises(RestrictedError):
-        cabinet.delete()
 
 
 def test_simulation_with_a_matching_context_passes_clean(french_simulation):
     french_simulation.clean()
-
-
-def test_seat_str_mentions_the_institution(french_simulation, cabinet):
-    seat = SimulationInstitution(simulation=french_simulation, institution=cabinet)
-
-    assert str(seat) == "Castex in simulation 1"
