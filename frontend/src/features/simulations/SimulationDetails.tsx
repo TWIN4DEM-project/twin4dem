@@ -58,20 +58,20 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
   const parties = useMemo<string[]>(() => {
     if (!data) return [];
 
-    const actors = data.params.flatMap((param) => {
+    const partyLabels = data.params.flatMap((param) => {
       switch (param.type) {
         case "cabinet":
-          return param.cabinet.ministers;
+          return param.cabinet.ministers.map((m) => m.partyLabel);
         case "parliament":
-          return param.parliament.members;
+          return param.parliament.members.map((m) => m.partyLabel);
         case "court":
-          return param.court.judges;
+          return param.court.judges.map((j) => j.partyLabel);
         default:
-          throw new Error(`Unknown param type: ${param.type}`);
+          return [];
       }
     });
 
-    return Array.from(new Set(actors.map((x) => x.partyLabel))).sort();
+    return Array.from(new Set(partyLabels)).sort();
   }, [data]);
 
   // simulation state
