@@ -7,7 +7,7 @@ from django.conf import settings
 from pydantic import ValidationError
 
 from common.dto import SimulationStepResult
-from common.models import SimulationStep
+from common.models import ExecutiveAggrandisementAssessment, SimulationStep
 from simulator.tasks import decide_and_dispatch, executive_submodel, run_simulation
 
 TEST_CHANNEL = "test-channel"
@@ -175,4 +175,78 @@ def test_run_simulation_rejects_invalid_valid_at(simulation, chain_mock):
             TEST_CHANNEL, simulation.id, 1, data={"validAt": "not-a-timestamp"}
         )
 
+    assert not SimulationStep.objects.filter(simulation=simulation).exists()
+
+
+def test_run_simulation_respects_step_count_cap(simulation, chain_mock):
+    simulation.current_step = 1
+    simulation.step_count = 2
+    simulation.save(update_fields=["current_step", "step_count"])
+
+    run_simulation.delay(TEST_CHANNEL, simulation.id, 5)
+
+    steps = list(
+        SimulationStep.objects.filter(simulation=simulation).values_list(
+            "step_no", flat=True
+        )
+    )
+    assert steps == [2]
+
+
+def test_run_simulation_preserves_start_date_when_step_one_exists(
+    simulation, chain_mock
+):
+    simulation.current_step = 0
+    simulation.simulation_start_date = date(2020, 1, 1)
+    simulation.save(update_fields=["current_step", "simulation_start_date"])
+    SimulationStep.objects.create(
+        simulation=simulation,
+        step_no=1,
+        simulation_timestamp=datetime(2020, 1, 1, 0, 0, tzinfo=UTC),
+    )
+
+    run_simulation.delay(
+        TEST_CHANNEL, simulation.id, 1, data={"validAt": "2099-05-05T00:00:00Z"}
+    )
+
+    simulation.refresh_from_db()
+    assert simulation.simulation_start_date == date(2020, 1, 1)
+
+
+def test_run_simulation_uses_ea_assessment_timestamp_generator(simulation, chain_mock):
+    simulation.timestamp_generator = (
+        "simulator.timestamps.EaAssessmentTimestampGenerator"
+    )
+    simulation.step_count = 1
+    simulation.save(update_fields=["timestamp_generator", "step_count"])
+    ea_ts = datetime(2020, 3, 24, 0, 0, tzinfo=UTC)
+    step = SimulationStep.objects.create(
+        simulation=simulation, step_no=1, simulation_timestamp=ea_ts
+    )
+    ExecutiveAggrandisementAssessment.objects.create(
+        step=step,
+        source_id="JORFTEXT000041746313",
+        title="LOI",
+        publication_date=date(2020, 3, 24),
+        act_type="LOI",
+        norm_score=1.0,
+        source_system="wp3",
+        record_updated_at=ea_ts,
+    )
+
+    run_simulation.delay(TEST_CHANNEL, simulation.id, 1)
+
+    assert chain_mock.call_count == 2
+
+
+def test_run_simulation_skips_execution_when_step_count_exhausted(
+    simulation, chain_mock
+):
+    simulation.current_step = 2
+    simulation.step_count = 2
+    simulation.save(update_fields=["current_step", "step_count"])
+
+    run_simulation.delay(TEST_CHANNEL, simulation.id, 1)
+
+    assert chain_mock.call_count == 0
     assert not SimulationStep.objects.filter(simulation=simulation).exists()

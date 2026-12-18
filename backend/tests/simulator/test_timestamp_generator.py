@@ -6,8 +6,14 @@ from types import SimpleNamespace
 import pytest
 from django.test import override_settings
 
-from common.models import FixedDeltaGeneratorKwargs, Simulation, SimulationStep
+from common.models import (
+    ExecutiveAggrandisementAssessment,
+    FixedDeltaGeneratorKwargs,
+    Simulation,
+    SimulationStep,
+)
 from simulator.timestamps import (
+    EaAssessmentTimestampGenerator,
     FixedDeltaTimestampGenerator,
     StepTimestampGenerator,
     get_step_timestamp_generator,
@@ -37,6 +43,30 @@ def anchored_simulation(simulation):
     simulation.simulation_start_date = ANCHOR_DATE
     simulation.save(update_fields=["simulation_start_date"])
     return simulation
+
+
+@pytest.fixture
+def ea_assessment_factory(anchored_simulation):
+    def _make(
+        step_no: int, publication_date: date
+    ) -> ExecutiveAggrandisementAssessment:
+        step = SimulationStep.objects.create(
+            simulation=anchored_simulation,
+            step_no=step_no,
+            simulation_timestamp=ANCHOR_TS,
+        )
+        return ExecutiveAggrandisementAssessment.objects.create(
+            step=step,
+            source_id=f"DOC-{step_no}",
+            title=f"Act {step_no}",
+            publication_date=publication_date,
+            act_type="LOI",
+            norm_score=0.5,
+            source_system="wp3",
+            record_updated_at=ANCHOR_TS,
+        )
+
+    return _make
 
 
 def test_step_timestamp_generator_is_iterator(anchored_simulation):
@@ -219,3 +249,61 @@ def test_get_step_timestamp_generator_forwards_plain_dict_kwargs(anchored_simula
     generator = get_step_timestamp_generator(sim_proxy, start_step=1)
 
     assert list(islice(generator, 2)) == [ANCHOR_TS, ANCHOR_TS + timedelta(days=14)]
+
+
+def test_ea_assessment_generator_is_iterator(anchored_simulation):
+    generator = EaAssessmentTimestampGenerator(anchored_simulation)
+
+    assert isinstance(generator, Iterator)
+    assert iter(generator) is generator
+
+
+def test_ea_assessment_generator_yields_publication_dates_in_step_order(
+    anchored_simulation, ea_assessment_factory
+):
+    ea_assessment_factory(1, date(2020, 3, 24))
+    ea_assessment_factory(2, date(2021, 8, 6))
+    generator = EaAssessmentTimestampGenerator(anchored_simulation, start_step=1)
+
+    assert list(generator) == [
+        datetime(2020, 3, 24, 0, 0, tzinfo=UTC),
+        datetime(2021, 8, 6, 0, 0, tzinfo=UTC),
+    ]
+
+
+def test_ea_assessment_generator_defaults_start_step_to_next_current_step(
+    anchored_simulation, ea_assessment_factory
+):
+    ea_assessment_factory(1, date(2020, 3, 24))
+    ea_assessment_factory(2, date(2021, 8, 6))
+    anchored_simulation.current_step = 1
+    anchored_simulation.save(update_fields=["current_step"])
+    generator = EaAssessmentTimestampGenerator(anchored_simulation)
+
+    assert list(generator) == [datetime(2021, 8, 6, 0, 0, tzinfo=UTC)]
+
+
+def test_ea_assessment_generator_stops_when_step_lacks_assessment(
+    anchored_simulation,
+):
+    SimulationStep.objects.create(
+        simulation=anchored_simulation, step_no=1, simulation_timestamp=ANCHOR_TS
+    )
+    generator = EaAssessmentTimestampGenerator(anchored_simulation, start_step=1)
+
+    with pytest.raises(StopIteration):
+        next(generator)
+
+
+def test_get_step_timestamp_generator_resolves_ea_assessment_generator(
+    anchored_simulation, ea_assessment_factory
+):
+    ea_assessment_factory(1, date(2020, 3, 24))
+    anchored_simulation.timestamp_generator = (
+        "simulator.timestamps.EaAssessmentTimestampGenerator"
+    )
+
+    generator = get_step_timestamp_generator(anchored_simulation, start_step=1)
+
+    assert isinstance(generator, EaAssessmentTimestampGenerator)
+    assert next(generator) == datetime(2020, 3, 24, 0, 0, tzinfo=UTC)

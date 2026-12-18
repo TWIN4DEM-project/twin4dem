@@ -97,7 +97,7 @@ class SimulationSnapshotResolver:
         )
         if logged is not None:
             return logged
-        return self._simulation.steps.order_by("-step_no").first()
+        return self._simulation.steps.order_by("step_no").first()
 
     @staticmethod
     def _pick_step(step_no: int | None, step: SimulationStep | None) -> int:

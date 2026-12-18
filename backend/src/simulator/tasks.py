@@ -17,6 +17,7 @@ from .adapters import AdapterFactory
 from .timestamps import get_step_timestamp_generator
 
 _FIRST_STEP_INDEX = 0
+_FIRST_STEP_NO = 1
 
 
 def _parse_step_valid_at(data: dict | None) -> datetime | None:
@@ -35,8 +36,18 @@ def _apply_initial_start_date(
 ) -> None:
     if simulation.current_step != _FIRST_STEP_INDEX or valid_at is None:
         return
+    if SimulationStep.objects.filter(
+        simulation=simulation, step_no=_FIRST_STEP_NO
+    ).exists():
+        return
     simulation.simulation_start_date = valid_at.date()
     simulation.save(update_fields=["simulation_start_date"])
+
+
+def _remaining_steps(simulation: Simulation, requested: int) -> int:
+    if simulation.step_count is None:
+        return requested
+    return min(requested, max(0, simulation.step_count - simulation.current_step))
 
 
 def _ensure_step(
@@ -55,6 +66,9 @@ def _ensure_step(
 def _create_steps(
     simulation: Simulation, step_count: int, initial_ts: datetime | None
 ) -> list[SimulationStep]:
+    step_count = _remaining_steps(simulation, step_count)
+    if step_count <= 0:
+        return []
     next_step = simulation.current_step + 1
     steps: list[SimulationStep] = []
     if simulation.current_step == _FIRST_STEP_INDEX and initial_ts is not None:
@@ -65,8 +79,8 @@ def _create_steps(
         return steps
     timestamps = get_step_timestamp_generator(simulation, start_step=next_step)
     steps.extend(
-        _ensure_step(simulation, step_no, next(timestamps))
-        for step_no in range(next_step, next_step + step_count)
+        _ensure_step(simulation, step_no, ts)
+        for step_no, ts in zip(range(next_step, next_step + step_count), timestamps)
     )
     return steps
 
