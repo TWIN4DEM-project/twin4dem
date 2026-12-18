@@ -90,18 +90,18 @@ def testland_copy(testland, tmp_path) -> Path:
     return shutil.copytree(testland, tmp_path / "testland")
 
 
-def run(source: Path, *args: str) -> str:
+def run(source: Path, *args: Path | str) -> str:
     out = StringIO()
-    call_command("import_data", str(source), *args, stdout=out)
+    call_command("import_data", str(source), *map(str, args), stdout=out)
     return out.getvalue()
 
 
-def run_import(source: Path, *args: str) -> str:
-    """Import `source` as the importer."""
-    return run(source, *LOGIN, *args)
+def run_import(source: Path, *args: Path | str) -> str:
+    """Import `source`, and any later folders in `args`, as the importer."""
+    return run(source, *args, *LOGIN)
 
 
-def fail_import(source: Path, *args: str) -> None:
+def fail_import(source: Path, *args: Path | str) -> None:
     """Import `source`, which must fail. The reason is in the log."""
     with pytest.raises(CommandError, match="Import failed, nothing was saved."):
         run_import(source, *args)
@@ -488,6 +488,29 @@ def test_records_of_another_user_are_not_reused(testland, importer, django_user_
     assert list(other_testland.parties.values_list("label", flat=True)) == ["Red"]
 
 
+# Several folders
+
+
+def test_file_in_more_than_one_folder_is_an_error(testland, importer, tmp_path, caplog):
+    shutil.copy(testland / "chamber.csv", tmp_path)
+
+    fail_import(testland, tmp_path)
+
+    assert "chamber.csv: found in more than one folder." in caplog.text
+
+
+def test_files_are_combined_from_all_folders(testland_copy, importer, tmp_path):
+    later = tmp_path / "later"
+    later.mkdir()
+    for file_name in ("country.csv", "political-party.csv", "party-position.csv"):
+        shutil.move(testland_copy / file_name, later)
+
+    run_import(testland_copy, later)
+
+    assert institutions(importer) == TESTLAND_INSTITUTIONS
+    assert positions(importer) == TESTLAND_POSITIONS
+
+
 # Missing files
 
 
@@ -662,6 +685,6 @@ def test_password_is_asked_when_not_given(testland, importer, monkeypatch):
 
 
 @pytest.mark.parametrize("name", ["nowhere", "country.csv"])  # missing, a file
-def test_source_must_be_an_existing_folder(testland, importer, name):
+def test_every_source_must_be_an_existing_folder(testland, importer, name):
     with pytest.raises(CommandError, match="does not exist or is not a folder"):
-        run(testland / name, "--username=importer")
+        run(testland, testland / name, "--username=importer")

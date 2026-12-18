@@ -28,7 +28,13 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "source", type=Path, help="Folder with the CSV files to import."
+            "sources",
+            nargs="+",
+            type=Path,
+            help=(
+                "Folders with the CSV files to import. Each file may be in only "
+                "one of them."
+            ),
         )
         parser.add_argument(
             "--username",
@@ -49,16 +55,17 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         username = options["username"]
-        source = options["source"]
+        sources = options["sources"]
         timeline = options["timeline"]
-        if not source.is_dir():
-            raise CommandError(
-                f"Import source '{source}' does not exist or is not a folder."
-            )
+        for source in sources:
+            if not source.is_dir():
+                raise CommandError(
+                    f"Import source '{source}' does not exist or is not a folder."
+                )
         password = options["password"] or getpass.getpass(f"Password for {username}: ")
         try:
             api = Api(username, password)
-            records = read_records(source)
+            records = read_records(sources)
             settings_id = find_settings(api, UserSettings.DEFAULT_LABEL)
             timeline_id = find_timeline(api, settings_id, timeline)
             with transaction.atomic():
@@ -70,8 +77,8 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Imported {source} into the default settings of {username}, "
-                f"on the timeline '{timeline}'."
+                f"Imported {', '.join(map(str, sources))} into the default "
+                f"settings of {username}, on the timeline '{timeline}'."
             )
         )
         for endpoint, count in api.created.items():
