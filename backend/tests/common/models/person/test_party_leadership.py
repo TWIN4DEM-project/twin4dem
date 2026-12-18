@@ -1,12 +1,32 @@
 import pytest
 from django.core.exceptions import ValidationError
 
-from common.models import PartyLeadership, Person
+from common.models import PartyLeadership, PartyMembership, Person
 
 pytestmark = pytest.mark.django_db
 
 
-def test_party_leadership_stores_party_on_stint(party_leader, majority_party):
+@pytest.fixture
+def make_membership():
+    def _(person, party, timelines=(), valid_from=None, valid_to=None):
+        membership, _ = PartyMembership.objects.get_or_create(person=person)
+
+        return membership.periods.occupy(
+            membership,
+            valid_from=valid_from,
+            valid_to=valid_to,
+            timelines=timelines,
+            party=party,
+        )
+
+    return _
+
+
+def test_party_leadership_stores_party_on_stint(
+    party_leader, majority_party, make_membership
+):
+    make_membership(party_leader.person, majority_party)
+
     stint = party_leader.stints.occupy(party_leader, party=majority_party)
 
     assert party_leader.stints.count() == 1
@@ -25,9 +45,15 @@ def test_person_sees_only_own_leadership_stints(
     default_timeline,
     alternate_timeline,
     party_leader,
+    make_membership,
 ):
     other = Person.objects.create(name="other", country=test_country)
     other_leader = PartyLeadership.objects.create(person=other)
+
+    make_membership(other, opposition_party, timelines=[default_timeline])
+    make_membership(test_person, majority_party, timelines=[default_timeline])
+    make_membership(test_person, opposition_party, timelines=[alternate_timeline])
+
     other_leader.stints.occupy(
         other_leader, timelines=[default_timeline], party=opposition_party
     )
@@ -51,7 +77,16 @@ def test_person_cannot_lead_two_parties_simultaneously(
     opposition_party,
     default_timeline,
     dt,
+    make_membership,
 ):
+    make_membership(
+        party_leader.person,
+        majority_party,
+        valid_from=dt(2000),
+        valid_to=dt(2010),
+        timelines=[default_timeline],
+    )
+
     party_leader.stints.occupy(
         party_leader,
         valid_from=dt(2000),
@@ -85,7 +120,23 @@ def test_person_can_switch_parties_sequentially(
     opposition_party,
     default_timeline,
     dt,
+    make_membership,
 ):
+    make_membership(
+        test_person,
+        majority_party,
+        valid_from=dt(2000),
+        valid_to=dt(2010),
+        timelines=[default_timeline],
+    )
+    make_membership(
+        test_person,
+        opposition_party,
+        valid_from=dt(2010),
+        valid_to=dt(2020),
+        timelines=[default_timeline],
+    )
+
     first = party_leader.stints.occupy(
         party_leader,
         valid_from=dt(2000),
@@ -107,8 +158,21 @@ def test_person_can_switch_parties_sequentially(
 
 
 def test_person_can_switch_parties_sequentially_on_all_timelines(
-    party_leader, majority_party, opposition_party, dt
+    party_leader, majority_party, opposition_party, dt, make_membership
 ):
+    make_membership(
+        party_leader.person,
+        majority_party,
+        valid_from=dt(2000),
+        valid_to=dt(2010),
+    )
+    make_membership(
+        party_leader.person,
+        opposition_party,
+        valid_from=dt(2010),
+        valid_to=dt(2020),
+    )
+
     first = party_leader.stints.occupy(
         party_leader, valid_from=dt(2000), valid_to=dt(2010), party=majority_party
     )
@@ -125,7 +189,19 @@ def test_person_can_lead_two_parties_on_different_timelines(
     opposition_party,
     default_timeline,
     alternate_timeline,
+    make_membership,
 ):
+    make_membership(
+        party_leader.person,
+        majority_party,
+        timelines=[default_timeline],
+    )
+    make_membership(
+        party_leader.person,
+        opposition_party,
+        timelines=[alternate_timeline],
+    )
+
     default_stint = party_leader.stints.occupy(
         party_leader, timelines=[default_timeline], party=majority_party
     )
@@ -137,10 +213,27 @@ def test_person_can_lead_two_parties_on_different_timelines(
 
 
 def test_two_people_can_lead_simultaneously(
-    test_country, party_leader, majority_party, opposition_party, default_timeline
+    test_country,
+    party_leader,
+    majority_party,
+    opposition_party,
+    default_timeline,
+    make_membership,
 ):
     other = Person.objects.create(name="other", country=test_country)
     other_leader = PartyLeadership.objects.create(person=other)
+
+    make_membership(
+        party_leader.person,
+        majority_party,
+        timelines=[default_timeline],
+    )
+    make_membership(
+        other,
+        opposition_party,
+        timelines=[default_timeline],
+    )
+
     party_leader.stints.occupy(
         party_leader, timelines=[default_timeline], party=majority_party
     )
@@ -153,10 +246,26 @@ def test_two_people_can_lead_simultaneously(
 
 
 def test_two_people_can_lead_the_same_party_simultaneously(
-    test_country, party_leader, majority_party, default_timeline
+    test_country,
+    party_leader,
+    majority_party,
+    default_timeline,
+    make_membership,
 ):
     other = Person.objects.create(name="other", country=test_country)
     other_leader = PartyLeadership.objects.create(person=other)
+
+    make_membership(
+        party_leader.person,
+        majority_party,
+        timelines=[default_timeline],
+    )
+    make_membership(
+        other,
+        majority_party,
+        timelines=[default_timeline],
+    )
+
     party_leader.stints.occupy(
         party_leader, timelines=[default_timeline], party=majority_party
     )
@@ -173,3 +282,21 @@ def test_party_leadership_stint_requires_a_party(party_leader):
         party_leader.stints.occupy(party_leader)
 
     assert err_proxy.value.message_dict == {"party": ["This field cannot be null."]}
+
+
+def test_party_leadership_stint_requires_membership(party_leader, majority_party):
+    with pytest.raises(ValidationError) as err_proxy:
+        party_leader.stints.occupy(
+            party_leader,
+            party=majority_party,
+        )
+
+    assert err_proxy.value.message_dict == {
+        "__all__": [
+            "The person must be a valid member of the party "
+            "on all applicable timelines throughout the "
+            "entire leadership stint."
+        ]
+    }
+
+    assert not party_leader.stints.exists()

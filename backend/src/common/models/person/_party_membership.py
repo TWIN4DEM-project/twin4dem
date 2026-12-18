@@ -3,12 +3,13 @@ from django.db.models import F, Q
 
 from common.models import Party, PartyPosition, PartyPositionType
 from common.models.timeline import (
+    TimeFrameModel,
     TimeFrameSubject,
     TimeFrameSubjectQuerySet,
-    TimeFrameModel,
     TimelineMap,
     VirtualTimeline,
 )
+
 from ._person_relation import PersonRelationModel
 
 
@@ -26,6 +27,7 @@ class PartyMembershipQuerySet(TimeFrameSubjectQuerySet):
         """
         membership_on_all_timelines = Q(party__party_members__timelines__isnull=True)
         position_on_all_timelines = Q(time_frames__timelines__isnull=True)
+
         if timeline is None:
             all_matching_member_pos_timelines = Q(
                 time_frames__timelines=F("party__party_members__timelines")
@@ -41,9 +43,11 @@ class PartyMembershipQuerySet(TimeFrameSubjectQuerySet):
             applies = (member_pos_matching_timelines | membership_on_all_timelines) & (
                 pos_matches_input_timeline | position_on_all_timelines
             )
+
         scope = Q(party__party_members__subject__in=self)
         if parties is not None:
             scope &= Q(party__in=parties)
+
         return PartyPosition.objects.filter(scope & applies).distinct()
 
 

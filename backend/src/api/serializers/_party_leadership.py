@@ -1,4 +1,9 @@
-from common.models import PartyLeadership, PartyLeadershipStint, Person
+from common.models import (
+    PartyLeadership,
+    PartyLeadershipStint,
+    Person,
+)
+
 from ._base import LCCModelSerializer
 from ._party_time_frame import (
     PartyTimeFrameInputSerializer,
@@ -79,12 +84,18 @@ class PartyLeadershipCreateSerializer(LCCModelSerializer):
 
         :param validated_data: The validated ``person`` and ``stints``.
         :returns: The person the stints were added to.
-        :raises django.core.exceptions.ValidationError: If a stint conflicts
-            with the time frames already recorded; stints saved before it are
-            not rolled back unless the caller runs in a transaction.
+        :raises django.core.exceptions.ValidationError: If the person is not
+            a valid party member throughout a leadership stint, or if a stint
+            conflicts with the time frames already recorded; stints saved
+            before a conflict are not rolled back unless the caller runs
+            in a transaction.
         """
         person = validated_data["person"]
+        stints = validated_data["stints"]
+
         leadership, _ = PartyLeadership.objects.get_or_create(person=person)
-        for attrs in validated_data["stints"]:
+
+        for attrs in stints:
             PartyLeadershipStint.objects.occupy(leadership, **attrs)
+
         return person
