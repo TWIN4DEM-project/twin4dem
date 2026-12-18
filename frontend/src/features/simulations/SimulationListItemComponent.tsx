@@ -16,6 +16,8 @@ export function SimulationListItemComponent({
 }: SimulationListItemProps) {
   const intervalDays =
     item.timestampGeneratorKwargs?.days ?? DEFAULT_STEP_INTERVAL_DAYS;
+  const scheduleSummary =
+    item.stepCount != null ? `steps=${item.stepCount}` : `interval=${intervalDays}d`;
 
   return (
     <li>
@@ -23,7 +25,7 @@ export function SimulationListItemComponent({
         <b>{item.label}</b> (@ step {item.currentStep}) <br />
         <i>status={item.status}</i> <br />
         <i>
-          start={item.simulationStartDate}, interval={intervalDays}d
+          start={item.simulationStartDate}, {scheduleSummary}
         </i>{" "}
         <br />[<i>last update: {dayjs(item.updatedAt).format("YYYY-MM-DD HH:mm")}</i>]
       </Link>

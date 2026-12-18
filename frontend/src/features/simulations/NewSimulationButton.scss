@@ -41,6 +41,40 @@
     gap: 0.75rem;
   }
 
+  .newSimulationModeTabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem;
+    padding: 0.2rem;
+    background: $surface;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-xs;
+  }
+
+  .newSimulationModeTab {
+    border: none;
+    background: transparent;
+    color: $muted;
+    font-family: $font-family;
+    font-size: 0.78rem;
+    font-weight: 500;
+    padding: 0.35rem 0.5rem;
+    border-radius: $radius-xs;
+    cursor: pointer;
+
+    &.is-active {
+      background: $dashboard-card-bg;
+      color: $text;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    }
+  }
+
+  .newSimulationTabPanel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
   .newSimulationField {
     display: flex;
     flex-direction: column;

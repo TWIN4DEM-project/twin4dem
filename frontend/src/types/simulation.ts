@@ -18,6 +18,7 @@ export const SimulationListItemSchema = z.object({
   simulationStartDate: z.string(),
   timestampGenerator: z.string().nullable(),
   timestampGeneratorKwargs: TimestampGeneratorKwargsSchema,
+  stepCount: z.number().int().positive().nullable().optional(),
   label: z.string(),
 });
 export const SimulationListSchema = z.array(SimulationListItemSchema);
@@ -105,6 +106,7 @@ export const SimulationSchema = z.object({
   simulationStartDate: z.string(),
   timestampGenerator: z.string().nullable(),
   timestampGeneratorKwargs: TimestampGeneratorKwargsSchema,
+  stepCount: z.number().int().positive().nullable().optional(),
   params: z.array(SimulationParamSchema),
   label: z.string(),
   results: z.array(StepResultSchema).optional(),

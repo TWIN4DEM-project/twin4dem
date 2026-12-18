@@ -67,4 +67,24 @@ describe("SimulationListComponent", () => {
     expect(refetch).toHaveBeenCalledTimes(1);
     expect(navigateMock).toHaveBeenCalledWith("/simulations/7");
   });
+
+  it("forwards an uploaded EA archive from the popup to the API", async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    const file = new File(["zip"], "fr.zip", { type: "application/zip" });
+    render(
+      <MemoryRouter>
+        <SimulationListComponent data={[]} loading={false} refetch={refetch} />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Configure new simulation" }));
+    await user.click(screen.getByRole("tab", { name: "EA Archive (.zip)" }));
+    await user.upload(screen.getByLabelText("EA archive (.zip)"), file);
+    await user.click(screen.getByRole("button", { name: "Start" }));
+
+    expect(createRandomSimulationMock).toHaveBeenCalledWith({ file });
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(navigateMock).toHaveBeenCalledWith("/simulations/7");
+  });
 });

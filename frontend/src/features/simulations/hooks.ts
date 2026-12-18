@@ -7,11 +7,19 @@ import {
   SimulationSchema,
 } from "@/types/simulation";
 
-export type CreateSimulationOptions = {
-  simulationStartDate?: string;
-  timestampGenerator?: string;
-  timestampGeneratorKwargs?: { days: number } | null;
-};
+export type CreateSimulationOptions =
+  | {
+      simulationStartDate?: string;
+      timestampGenerator?: string;
+      timestampGeneratorKwargs?: { days: number } | null;
+      file?: never;
+    }
+  | {
+      file: File;
+      simulationStartDate?: never;
+      timestampGenerator?: never;
+      timestampGeneratorKwargs?: never;
+    };
 
 export function useSimulations() {
   return useFetch<SimulationList>({
@@ -32,6 +40,16 @@ export function useSimulation(
 }
 
 export async function createRandomSimulation(options?: CreateSimulationOptions) {
+  if (options && "file" in options && options.file) {
+    const formData = new FormData();
+    formData.append("status", "new");
+    formData.append("file", options.file);
+    const response = await axios.post("/api/v1/simulation/", formData, {
+      withCredentials: true,
+    });
+    return await SimulationSchema.parseAsync(response.data);
+  }
+
   const response = await axios.post(
     "/api/v1/simulation/",
     { status: "new", ...options },

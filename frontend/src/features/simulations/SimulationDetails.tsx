@@ -259,6 +259,9 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
     };
   }, [stream]);
 
+  const hasFixedStepLimit = data?.stepCount != null;
+  const isAtFinalStep = hasFixedStepLimit && stepNo >= (data?.stepCount ?? 0);
+
   return (
     <div className="simulationDetails">
       <div className="simulationToolbar simulationDetailsToolbar">
@@ -267,8 +270,13 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
           type="button"
           className={`button button--outline`}
           onClick={() => send({ action: "step" })}
+          disabled={isAtFinalStep}
           aria-label={`Step ${stepNo + 1}`}
-          title={`Proceed to step ${stepNo + 1} of the simulation`}
+          title={
+            isAtFinalStep
+              ? "Last simulation step reached"
+              : `Proceed to step ${stepNo + 1} of the simulation`
+          }
         >
           &#x23ED; Next Step ({`${stepNo + 1}`})
         </button>
@@ -284,8 +292,20 @@ export function SimulationDetails({ updateSimulationStep }: SimulationDetailsPar
             </p>
             {data && (
               <p className="simulationScheduleMeta">
-                Start date: <b>{data.simulationStartDate}</b> &middot; Step interval:{" "}
-                <b>{data.timestampGeneratorKwargs?.days ?? 90}</b> days
+                Start date: <b>{data.simulationStartDate}</b> &middot;{" "}
+                {data.stepCount != null ? (
+                  <>
+                    Steps:{" "}
+                    <b>
+                      {stepNo} / {data.stepCount}
+                    </b>
+                  </>
+                ) : (
+                  <>
+                    Step interval: <b>{data.timestampGeneratorKwargs?.days ?? 90}</b>{" "}
+                    days
+                  </>
+                )}
               </p>
             )}
           </div>
