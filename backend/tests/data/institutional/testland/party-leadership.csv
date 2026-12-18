@@ -1,0 +1,2 @@
+party_leadership_id,person_id,political_party_id,valid_from,valid_to,source_system,record_updated_at
+d4000000-0000-4000-8000-000000000001,d1000000-0000-4000-8000-000000000001,a0000000-0000-4000-8000-000000000001,2018-01-01,2024-01-01,test-fixture,2026-01-01T00:00:00Z

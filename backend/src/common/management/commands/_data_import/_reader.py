@@ -9,7 +9,11 @@ from twin4dem_data_contracts.models import (
     Country,
     Court,
     Institution,
+    OfficeHolding,
+    PartyLeadership,
+    PartyMembership,
     PartyPosition,
+    Person,
     PoliticalParty,
 )
 
@@ -26,6 +30,10 @@ CONTRACT_FILES: dict[str, type[BaseModel]] = {
     "court.csv": Court,
     "political-party.csv": PoliticalParty,
     "party-position.csv": PartyPosition,
+    "person.csv": Person,
+    "party-membership.csv": PartyMembership,
+    "party-leadership.csv": PartyLeadership,
+    "office-holding.csv": OfficeHolding,
 }
 REQUIRED_FILES = frozenset({"country.csv", "institution.csv"})
 

@@ -31,7 +31,7 @@ package = true
 namespace = true
 
 [tool.uv.sources]
-twin4dem-data-contracts = { git = "https://github.com/TWIN4DEM-project/twin4dem-data-contracts.git", rev = "v0.1.0" }
+twin4dem-data-contracts = { git = "https://github.com/TWIN4DEM-project/twin4dem-data-contracts.git", rev = "e709d5578e3e24548f64fe67acbd6d6851f424b8" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

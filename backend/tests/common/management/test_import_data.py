@@ -13,8 +13,12 @@ from common.models import (
     Country,
     Institution,
     InstitutionKind,
+    OfficeSpan,
     Party,
+    PartyLeadershipStint,
+    PartyMembershipPeriod,
     PartyPosition,
+    Person,
     UserSettings,
     VirtualTimeline,
 )
@@ -24,6 +28,9 @@ pytestmark = pytest.mark.django_db
 PASSWORD = "importer-password"
 LOGIN = ("--username=importer", f"--password={PASSWORD}")
 RED_FIRST_POSITION = "b0000000-0000-4000-8000-000000000001"
+ALICE_RED_MEMBERSHIP = "d3000000-0000-4000-8000-000000000001"
+ALICE_RED_LEADERSHIP = "d4000000-0000-4000-8000-000000000001"
+UNKNOWN_ID = "e0000000-0000-4000-8000-000000000000"
 TESTLAND_INSTITUTIONS = {
     ("executive", "Government", "Cabinet A", 12, date(2015, 1, 1), date(2020, 1, 1)),
     ("executive", "Government", "Cabinet B", 15, date(2020, 1, 1), date(2024, 1, 1)),
@@ -64,6 +71,59 @@ TESTLAND_POSITIONS = {
     ("Blue", "opposition", None, date(2020, 1, 1), None),
     ("Grey", "opposition", None, date(2015, 1, 1), date(2019, 6, 1)),
 }
+TESTLAND_PERSONS = {
+    ("testland-person-1", "Alice Red", "Testland", date(1960, 1, 1), None),
+    ("testland-person-2", "Bob Blue", "Testland", date(1970, 5, 5), None),
+    (
+        "testland-person-3",
+        "Carol Court",
+        "Testland",
+        date(1950, 2, 2),
+        date(2025, 6, 1),
+    ),
+}
+TESTLAND_MEMBERSHIP_PERIODS = {
+    ("Alice Red", "Red", date(2000, 1, 1), None),
+    ("Bob Blue", "Blue", date(2010, 1, 1), date(2015, 1, 1)),
+    ("Bob Blue", "Blue", date(2016, 1, 1), None),
+}
+TESTLAND_LEADERSHIP_STINTS = {
+    ("Alice Red", "Red", date(2018, 1, 1), date(2024, 1, 1)),
+}
+TESTLAND_OFFICE_SPANS = {
+    (
+        "Alice Red",
+        "Cabinet A",
+        "Minister of Finance",
+        False,
+        date(2015, 1, 1),
+        date(2020, 1, 1),
+    ),
+    (
+        "Alice Red",
+        "Cabinet B",
+        "Prime Minister",
+        True,
+        date(2020, 1, 1),
+        date(2024, 1, 1),
+    ),
+    (
+        "Bob Blue",
+        "Parliament (2020-03-01)",
+        "Member of Parliament",
+        False,
+        date(2020, 3, 1),
+        None,
+    ),
+    (
+        "Carol Court",
+        "Constitutional Court (2010-01-01)",
+        "Judge",
+        False,
+        date(2010, 1, 1),
+        date(2025, 6, 1),
+    ),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -88,6 +148,17 @@ def testland(data_dir) -> Path:
 def testland_copy(testland, tmp_path) -> Path:
     """A copy of Testland that a test can edit."""
     return shutil.copytree(testland, tmp_path / "testland")
+
+
+@pytest.fixture
+def testland_institutional(data_dir) -> Path:
+    return data_dir / "institutional" / "testland"
+
+
+@pytest.fixture
+def testland_institutional_copy(testland_institutional, tmp_path) -> Path:
+    """A copy of the Testland institutional files that a test can edit."""
+    return shutil.copytree(testland_institutional, tmp_path / "institutional")
 
 
 def run(source: Path, *args: Path | str) -> str:
@@ -161,6 +232,20 @@ def add_senate(folder: Path, size: str) -> None:
     )
 
 
+def move_carol_to_otherland(constitutional: Path, institutional: Path) -> None:
+    """Add the country Otherland and make Carol Court a citizen of it."""
+    otherland_id = str(uuid4())
+    add_row(
+        constitutional / "country.csv",
+        {"name": "Testland"},
+        country_id=otherland_id,
+        name="Otherland",
+    )
+    edit_rows(
+        institutional / "person.csv", {"name": "Carol Court"}, country_id=otherland_id
+    )
+
+
 def default_settings(user) -> UserSettings:
     return UserSettings.objects.get(user=user, label="default")
 
@@ -218,10 +303,50 @@ def positions(user) -> set[tuple]:
     )
 
 
+def persons(user) -> set[tuple]:
+    """(source id, name, country, birth, death) of each person saved for `user`."""
+    return set(
+        Person.objects.filter(country__user_settings__user=user).values_list(
+            "source_id", "name", "country__name", "dob", "dod"
+        )
+    )
+
+
+def party_time_frames(model, user) -> set[tuple]:
+    """(person, party, start, end) of each `model` time frame saved for `user`."""
+    return set(
+        model.objects.filter(
+            subject__person__country__user_settings__user=user
+        ).values_list(
+            "subject__person__name",
+            "party__label",
+            "valid_from__date",
+            "valid_to__date",
+        )
+    )
+
+
+def office_spans(user) -> set[tuple]:
+    """(person, institution, role, head, start, end) of each office span saved for `user`."""
+    return set(
+        OfficeSpan.objects.filter(
+            subject__person__country__user_settings__user=user
+        ).values_list(
+            "subject__person__name",
+            "institution__label",
+            "role",
+            "is_head",
+            "valid_from__date",
+            "valid_to__date",
+        )
+    )
+
+
 def frame_timelines(user) -> set[int | None]:
     """
-    The timelines linked to the time frames of the institutions and positions
-    saved for `user`, where None stands for a time frame on all timelines.
+    The timelines linked to the time frames of the institutions, positions,
+    membership periods, leadership stints and office spans saved for `user`,
+    where None stands for a time frame on all timelines.
     """
     institution_links = Institution.objects.filter(
         kind__country__user_settings__user=user
@@ -229,7 +354,22 @@ def frame_timelines(user) -> set[int | None]:
     position_links = PartyPosition.objects.filter(
         party__country__user_settings__user=user
     ).values_list("time_frames__timelines", flat=True)
-    return set(institution_links) | set(position_links)
+    membership_links = PartyMembershipPeriod.objects.filter(
+        subject__person__country__user_settings__user=user
+    ).values_list("timelines", flat=True)
+    leadership_links = PartyLeadershipStint.objects.filter(
+        subject__person__country__user_settings__user=user
+    ).values_list("timelines", flat=True)
+    office_links = OfficeSpan.objects.filter(
+        subject__person__country__user_settings__user=user
+    ).values_list("timelines", flat=True)
+    return (
+        set(institution_links)
+        | set(position_links)
+        | set(membership_links)
+        | set(leadership_links)
+        | set(office_links)
+    )
 
 
 def record_counts() -> list[int]:
@@ -241,6 +381,10 @@ def record_counts() -> list[int]:
         Institution,
         Party,
         PartyPosition,
+        Person,
+        PartyMembershipPeriod,
+        PartyLeadershipStint,
+        OfficeSpan,
     )
     return [model.objects.count() for model in imported]
 
@@ -263,13 +407,15 @@ def test_user_without_default_settings_is_an_error(testland, importer, caplog):
     assert "settings 'default' not found." in caplog.text
 
 
-def test_every_time_frame_is_on_the_default_timeline_only(testland, importer):
+def test_every_time_frame_is_on_the_default_timeline_only(
+    testland, testland_institutional, importer
+):
     # a time frame without a timeline would also be on "alt"
     VirtualTimeline.objects.create(
         user_settings=default_settings(importer), label="alt"
     )
 
-    run_import(testland)
+    run_import(testland, testland_institutional)
 
     assert frame_timelines(importer) == {default_timeline(importer).id}
 
@@ -284,12 +430,12 @@ def test_settings_without_a_default_timeline_is_an_error(testland, importer, cap
     assert "timeline 'default' not found." in caplog.text
 
 
-def test_imports_on_the_timeline_given(testland, importer):
+def test_imports_on_the_timeline_given(testland, testland_institutional, importer):
     alt = VirtualTimeline.objects.create(
         user_settings=default_settings(importer), label="alt"
     )
 
-    out = run_import(testland, "--timeline=alt")
+    out = run_import(testland, testland_institutional, "--timeline=alt")
 
     assert frame_timelines(importer) == {alt.id}
     assert "on the timeline 'alt'." in out
@@ -346,6 +492,52 @@ def test_imports_every_party_with_all_its_positions(testland, importer):
 
     assert parties(importer) == {"Red", "Blue", "Green", "Grey"}
     assert positions(importer) == TESTLAND_POSITIONS
+
+
+def test_imports_every_person_with_the_linkage_key_as_source_id(
+    testland, testland_institutional, importer
+):
+    run_import(testland, testland_institutional)
+
+    assert persons(importer) == TESTLAND_PERSONS
+
+
+def test_imports_the_party_memberships_and_leadership_of_every_person(
+    testland, testland_institutional, importer
+):
+    run_import(testland, testland_institutional)
+
+    assert party_time_frames(PartyMembershipPeriod, importer) == (
+        TESTLAND_MEMBERSHIP_PERIODS
+    )
+    assert party_time_frames(PartyLeadershipStint, importer) == (
+        TESTLAND_LEADERSHIP_STINTS
+    )
+
+
+def test_imports_the_offices_of_every_person(
+    testland, testland_institutional, importer
+):
+    # Bob Blue's office has an empty is_head
+    run_import(testland, testland_institutional)
+
+    assert office_spans(importer) == TESTLAND_OFFICE_SPANS
+
+
+def test_each_person_goes_into_the_country_of_their_record(
+    testland_copy, testland_institutional_copy, importer
+):
+    move_carol_to_otherland(testland_copy, testland_institutional_copy)
+    # her office is in Testland, and a person's offices must be in their country
+    offices = testland_institutional_copy / "office-holding.csv"
+    write_rows(offices, [row for row in read_rows(offices) if row["role"] != "Judge"])
+
+    run_import(testland_copy, testland_institutional_copy)
+
+    assert persons(importer) == {
+        (key, name, "Otherland" if name == "Carol Court" else country, born, died)
+        for key, name, country, born, died in TESTLAND_PERSONS
+    }
 
 
 def test_every_country_goes_into_the_same_settings(testland_copy, importer):
@@ -416,11 +608,11 @@ def test_every_chamber_is_imported_and_positions_are_not_copied_into_it(
 # Running it again
 
 
-def test_second_run_adds_nothing(testland, importer):
-    run_import(testland)
+def test_second_run_adds_nothing(testland, testland_institutional, importer):
+    run_import(testland, testland_institutional)
     counts = record_counts()
 
-    run_import(testland)
+    run_import(testland, testland_institutional)
 
     assert record_counts() == counts
 
@@ -452,13 +644,16 @@ def test_position_without_a_start_date_is_not_added_again(testland_copy, importe
     assert record_counts() == counts
 
 
-def test_reports_how_many_records_it_created(testland, importer):
-    first = run_import(testland)
-    second = run_import(testland)
+def test_reports_how_many_records_it_created(
+    testland, testland_institutional, importer
+):
+    first = run_import(testland, testland_institutional)
+    second = run_import(testland, testland_institutional)
 
     assert "institution: 5 created" in first
     assert "party: 4 created" in first
     assert "party-position: 5 created" in first
+    assert "person: 3 created" in first
     assert "Nothing created." in second
 
 
@@ -486,6 +681,56 @@ def test_records_of_another_user_are_not_reused(testland, importer, django_user_
 
     assert parties(importer) == {"Red", "Blue", "Green", "Grey"}
     assert list(other_testland.parties.values_list("label", flat=True)) == ["Red"]
+
+
+def test_person_whose_source_id_is_known_is_left_unchanged(
+    testland, testland_institutional, importer
+):
+    Person.objects.create(
+        country=create_testland(importer),
+        source_id="testland-person-1",
+        name="Alice Old",
+    )
+
+    run_import(testland, testland_institutional)
+
+    assert persons(importer) == {
+        ("testland-person-1", "Alice Old", "Testland", None, None),
+        *(person for person in TESTLAND_PERSONS if person[0] != "testland-person-1"),
+    }
+    assert party_time_frames(PartyMembershipPeriod, importer) == {
+        period for period in TESTLAND_MEMBERSHIP_PERIODS if period[0] != "Alice Red"
+    }
+    assert not party_time_frames(PartyLeadershipStint, importer)
+    assert office_spans(importer) == {
+        span for span in TESTLAND_OFFICE_SPANS if span[0] != "Alice Red"
+    }
+
+
+def test_a_later_import_links_persons_to_the_records_already_saved(
+    testland, testland_institutional, importer
+):
+    run_import(testland)
+
+    run_import(testland, testland_institutional)
+
+    assert office_spans(importer) == TESTLAND_OFFICE_SPANS
+    assert party_time_frames(PartyMembershipPeriod, importer) == (
+        TESTLAND_MEMBERSHIP_PERIODS
+    )
+
+
+def test_persons_of_another_user_are_not_reused(
+    testland, testland_institutional, importer, django_user_model
+):
+    other_testland = create_testland(django_user_model.objects.create_user("other"))
+    Person.objects.create(
+        country=other_testland, source_id="testland-person-1", name="Alice Red"
+    )
+
+    run_import(testland, testland_institutional)
+
+    assert persons(importer) == TESTLAND_PERSONS
 
 
 # Several folders
@@ -540,6 +785,21 @@ def test_missing_optional_file_is_a_warning(testland_copy, importer, caplog, fil
     (testland_copy / file_name).unlink()
 
     run_import(testland_copy)
+
+    assert f"{file_name}: file is missing, nothing imported from it." in caplog.text
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "person.csv",
+        "party-membership.csv",
+        "party-leadership.csv",
+        "office-holding.csv",
+    ],
+)
+def test_missing_institutional_file_is_a_warning(testland, importer, caplog, file_name):
+    run_import(testland)
 
     assert f"{file_name}: file is missing, nothing imported from it." in caplog.text
 
@@ -638,6 +898,136 @@ def test_record_rejected_by_the_api_rolls_back_the_whole_import(
     assert record_counts() == counts
 
 
+def test_person_rejected_by_the_api_rolls_back_the_whole_import(
+    testland, testland_institutional_copy, importer, caplog
+):
+    # the contract accepts the name, the API's 100-character person name does not
+    edit_rows(
+        testland_institutional_copy / "person.csv",
+        {"name": "Alice Red"},
+        name="A" * 101,
+    )
+    counts = record_counts()
+
+    fail_import(testland, testland_institutional_copy)
+
+    assert f"person '{'A' * 101}' (testland-person-1) of Testland" in caplog.text
+    assert "no more than 100 characters" in caplog.text
+    assert record_counts() == counts
+
+
+def test_leadership_stint_outside_a_membership_period_is_an_error(
+    testland, testland_institutional_copy, importer, caplog
+):
+    # Alice Red joined Red in 2000
+    edit_rows(
+        testland_institutional_copy / "party-leadership.csv",
+        {"valid_from": "2018-01-01"},
+        valid_from="1990-01-01",
+    )
+    counts = record_counts()
+
+    fail_import(testland, testland_institutional_copy)
+
+    assert "person 'Alice Red' (testland-person-1) of Testland" in caplog.text
+    assert "must be a valid member of the party" in caplog.text
+    assert record_counts() == counts
+
+
+@pytest.mark.parametrize(
+    "file_name,where,column,problem",
+    [
+        (
+            "person.csv",
+            {"name": "Alice Red"},
+            "country_id",
+            f"person.csv line 2: country_id: {UNKNOWN_ID} is not in country.csv.",
+        ),
+        (
+            "party-membership.csv",
+            {"party_membership_id": ALICE_RED_MEMBERSHIP},
+            "person_id",
+            f"party-membership.csv line 2: person_id: {UNKNOWN_ID} "
+            "is not in person.csv.",
+        ),
+        (
+            "party-leadership.csv",
+            {"party_leadership_id": ALICE_RED_LEADERSHIP},
+            "person_id",
+            f"party-leadership.csv line 2: person_id: {UNKNOWN_ID} "
+            "is not in person.csv.",
+        ),
+        (
+            "office-holding.csv",
+            {"role": "Judge"},
+            "person_id",
+            f"office-holding.csv line 5: person_id: {UNKNOWN_ID} "
+            "is not in person.csv.",
+        ),
+        (
+            "party-membership.csv",
+            {"party_membership_id": ALICE_RED_MEMBERSHIP},
+            "political_party_id",
+            f"party-membership.csv line 2: political_party_id: {UNKNOWN_ID} "
+            "is not a political party of Testland.",
+        ),
+        (
+            "party-leadership.csv",
+            {"party_leadership_id": ALICE_RED_LEADERSHIP},
+            "political_party_id",
+            f"party-leadership.csv line 2: political_party_id: {UNKNOWN_ID} "
+            "is not a political party of Testland.",
+        ),
+        (
+            "office-holding.csv",
+            {"role": "Judge"},
+            "institution_instance_id",
+            f"office-holding.csv line 5: institution_instance_id: {UNKNOWN_ID} "
+            "is not a court of Testland.",
+        ),
+    ],
+    ids=[
+        "person to country",
+        "membership to person",
+        "leadership to person",
+        "office to person",
+        "membership to party",
+        "leadership to party",
+        "office to court",
+    ],
+)
+def test_reference_to_a_record_in_no_file_is_an_error(
+    testland,
+    testland_institutional_copy,
+    importer,
+    caplog,
+    file_name,
+    where,
+    column,
+    problem,
+):
+    edit_rows(testland_institutional_copy / file_name, where, **{column: UNKNOWN_ID})
+    counts = record_counts()
+
+    fail_import(testland, testland_institutional_copy)
+
+    assert problem in caplog.text
+    assert record_counts() == counts
+
+
+def test_office_in_another_country_than_the_person_is_an_error(
+    testland_copy, testland_institutional_copy, importer, caplog
+):
+    move_carol_to_otherland(testland_copy, testland_institutional_copy)
+
+    fail_import(testland_copy, testland_institutional_copy)
+
+    assert (
+        "office-holding.csv line 5: institution_instance_id: "
+        "c7000000-0000-4000-8000-000000000001 is not a court of Otherland."
+    ) in caplog.text
+
+
 def test_party_named_twice_in_the_file_is_imported_once(testland_copy, importer):
     add_row(
         testland_copy / "political-party.csv",
@@ -648,6 +1038,23 @@ def test_party_named_twice_in_the_file_is_imported_once(testland_copy, importer)
     run_import(testland_copy)
 
     assert parties(importer) == {"Red", "Blue", "Green", "Grey"}
+
+
+def test_person_without_a_linkage_key_is_an_error(
+    testland, testland_institutional_copy, importer, caplog
+):
+    path = testland_institutional_copy / "person.csv"
+    write_rows(
+        path,
+        [
+            {column: value for column, value in row.items() if column != "linkage_key"}
+            for row in read_rows(path)
+        ],
+    )
+
+    fail_import(testland, testland_institutional_copy)
+
+    assert "person.csv line 2: linkage_key: Field required" in caplog.text
 
 
 def test_user_without_permissions_is_refused(testland, django_user_model, caplog):

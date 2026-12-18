@@ -11,7 +11,12 @@ from common.models import UserSettings, VirtualTimeline
 from ._data_import._api import Api
 from ._data_import._exceptions import DataImportError
 from ._data_import._reader import read_records
-from ._data_import._writer import find_settings, find_timeline, write_country
+from ._data_import._writer import (
+    check_person_references,
+    find_settings,
+    find_timeline,
+    write_country,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,11 +24,13 @@ logger = logging.getLogger(__name__)
 class Command(BaseCommand):
     help = (
         "Import data (CSV files following the twin4dem data contracts) into "
-        "the default settings of a superuser, through the app's API. Currently "
-        "supports constitutional-level data. Every record is imported with its "
-        "dates, and each cabinet, chamber or court record becomes an institution "
-        "of its own. Records that already exist are skipped, so running it again "
-        "only adds what is new."
+        "the default settings of a superuser, through the app's API. Every record "
+        "is imported with its dates, and each cabinet, chamber or court record "
+        "becomes an institution of its own. Persons are imported with their party "
+        "memberships, leadership stints and offices, and with their linkage key "
+        "as source id. Records that already exist are skipped, so running it "
+        "again only adds what is new. A person whose source id is already in the "
+        "country is skipped with their memberships, stints and offices."
     )
 
     def add_arguments(self, parser):
@@ -66,6 +73,7 @@ class Command(BaseCommand):
         try:
             api = Api(username, password)
             records = read_records(sources)
+            check_person_references(records)
             settings_id = find_settings(api, UserSettings.DEFAULT_LABEL)
             timeline_id = find_timeline(api, settings_id, timeline)
             with transaction.atomic():
