@@ -1,10 +1,15 @@
 from datetime import UTC, date, datetime
+import io
 import json
 import math
+from pathlib import Path
+import zipfile
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 from common.models import (
+    ExecutiveAggrandisementAssessment,
     FixedDeltaGeneratorKwargs,
     Institution,
     OfficeHolding,
@@ -624,3 +629,122 @@ def test_list_exposes_start_date_and_generator_config(admin_client):
         == "simulator.timestamps.FixedDeltaTimestampGenerator"
     )
     assert item["timestampGeneratorKwargs"] == {"days": 45}
+    assert item["stepCount"] is None
+
+
+def _ea_record(doc_id: str, publi_date: str, act_type: str = "LOI") -> dict:
+    return {
+        "id": doc_id,
+        "title": f"Title {doc_id}",
+        "publi_date": publi_date,
+        "act_type": act_type,
+        "norm_score": 0.5,
+        "source_system": "wp3_legifrance",
+        "record_updated_at": "2026-12-04T00:00:00Z",
+    }
+
+
+def _uploaded_ea_zip(entries: dict[str, str]) -> SimpleUploadedFile:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, content in entries.items():
+            zf.writestr(name, content)
+    return SimpleUploadedFile("ea.zip", buf.getvalue(), content_type="application/zip")
+
+
+def test_post_ea_zip_creates_steps_and_assessments(admin_client):
+    archive = _uploaded_ea_zip(
+        {
+            "FR/LOI.json": json.dumps([_ea_record("DOC-2", "2022-06-15")]),
+            "FR/DECRET.json": json.dumps(
+                [_ea_record("DOC-1", "2020-03-24", act_type="DECRET")]
+            ),
+        }
+    )
+
+    response = admin_client.post("/api/v1/simulation/", data={"file": archive})
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["stepCount"] == 2
+    assert data["simulationStartDate"] == "2020-03-24"
+    assert (
+        data["timestampGenerator"]
+        == "simulator.timestamps.EaAssessmentTimestampGenerator"
+    )
+    assert data["timestampGeneratorKwargs"] is None
+    steps = list(
+        SimulationStep.objects.filter(simulation_id=data["id"]).order_by("step_no")
+    )
+    assert [(s.step_no, s.simulation_timestamp) for s in steps] == [
+        (1, datetime(2020, 3, 24, 0, 0, tzinfo=UTC)),
+        (2, datetime(2022, 6, 15, 0, 0, tzinfo=UTC)),
+    ]
+    assessments = list(
+        ExecutiveAggrandisementAssessment.objects.filter(
+            step__simulation_id=data["id"]
+        ).order_by("step__step_no")
+    )
+    assert [a.source_id for a in assessments] == ["DOC-1", "DOC-2"]
+
+
+def test_post_ea_zip_overrides_start_date_and_timestamp_generator(admin_client):
+    archive = _uploaded_ea_zip(
+        {"FR/LOI.json": json.dumps([_ea_record("DOC-1", "2020-03-24")])}
+    )
+
+    response = admin_client.post(
+        "/api/v1/simulation/",
+        data={
+            "file": archive,
+            "simulationStartDate": "2099-01-01",
+            "timestampGenerator": "simulator.timestamps.FixedDeltaTimestampGenerator",
+        },
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["simulationStartDate"] == "2020-03-24"
+    assert (
+        data["timestampGenerator"]
+        == "simulator.timestamps.EaAssessmentTimestampGenerator"
+    )
+    assert data["timestampGeneratorKwargs"] is None
+
+
+def test_post_ea_zip_rejects_invalid_archive_and_saves_nothing(admin_client):
+    bad_file = SimpleUploadedFile(
+        "bad.zip", b"not a zip", content_type="application/zip"
+    )
+
+    response = admin_client.post("/api/v1/simulation/", data={"file": bad_file})
+
+    assert response.status_code == 400
+    assert "file" in response.json()
+    assert not Simulation.objects.exists()
+    assert not SimulationStep.objects.exists()
+    assert not ExecutiveAggrandisementAssessment.objects.exists()
+
+
+def test_post_ea_zip_imports_sample_france_archive(admin_client):
+    sample_zip = (
+        Path(__file__).resolve().parents[3] / "data" / "FR-20261217T163837Z-1-001.zip"
+    )
+    if not sample_zip.is_file():
+        pytest.skip("Sample FR archive not present")
+
+    upload = SimpleUploadedFile(
+        sample_zip.name, sample_zip.read_bytes(), content_type="application/zip"
+    )
+    response = admin_client.post("/api/v1/simulation/", data={"file": upload})
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["stepCount"] == 3865
+    assert data["simulationStartDate"] == "2010-01-03"
+    assert (
+        ExecutiveAggrandisementAssessment.objects.filter(
+            step__simulation_id=data["id"]
+        ).count()
+        == 3865
+    )
