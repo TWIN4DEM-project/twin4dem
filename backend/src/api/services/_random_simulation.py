@@ -20,11 +20,18 @@ class RandomSimulationBuilder:
         :param serializer: Validated simulation serializer used to save.
         :returns: Newly created simulation instance.
         """
-        return serializer.save(
-            user_settings=self._user_settings,
-            country=self._get_country(),
-            timeline=self._get_timeline(),
-        )
+        return serializer.save(**self.context_kwargs())
+
+    def context_kwargs(self) -> dict[str, object]:
+        """Return default world-context keyword arguments for simulation creation.
+
+        :returns: Mapping with ``user_settings``, ``country``, and ``timeline``.
+        """
+        return {
+            "user_settings": self._user_settings,
+            "country": self._get_country(),
+            "timeline": self._get_timeline(),
+        }
 
     def _get_country(self) -> Country:
         country = self._user_settings.default_country

@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from rest_framework import serializers
 
 from api.serializers._base import LCCModelSerializer
+from api.services._ea_archive import parse_ea_archive
 from common.models import (
     FixedDeltaGeneratorKwargs,
     PathSubmodelInfo,
@@ -69,8 +70,10 @@ class SimulationListSerializer(LCCModelSerializer):
             "simulation_start_date",
             "timestamp_generator",
             "timestamp_generator_kwargs",
+            "step_count",
             "label",
         ]
+        read_only_fields = ["step_count"]
 
     def get_label(self, obj: Simulation) -> str:
         """Build the display label for a simulation entry.
@@ -85,6 +88,7 @@ class SimulationSerializer(SimulationListSerializer):
     """Serialize full simulation details with dynamically resolved params."""
 
     params = serializers.SerializerMethodField()
+    file = serializers.FileField(write_only=True, required=False)
 
     class Meta(SimulationListSerializer.Meta):
         """Serializer model and detail field mapping."""
@@ -101,9 +105,28 @@ class SimulationSerializer(SimulationListSerializer):
             "simulation_start_date",
             "timestamp_generator",
             "timestamp_generator_kwargs",
+            "step_count",
             "params",
             "label",
+            "file",
         ]
+        read_only_fields = ["step_count"]
+
+    def validate(self, attrs):
+        """Validate an optional EA assessment archive upload when provided.
+
+        :param attrs: Field-validated serializer attributes.
+        :returns: Validated attributes without the transient ``file`` key.
+        :raises ValidationError: If the uploaded zip archive is invalid.
+        """
+        uploaded_file = attrs.pop("file", None)
+        self.ea_assessments = None
+        if uploaded_file is not None:
+            try:
+                self.ea_assessments = parse_ea_archive(uploaded_file)
+            except ValueError as exc:
+                raise serializers.ValidationError({"file": str(exc)}) from exc
+        return attrs
 
     def get_params(self, obj: Simulation):
         """Resolve branch parameters at the latest step or start date.

@@ -9,7 +9,7 @@ from api.serializers import (
     SimulationSerializer,
     SimulationWithVoteStateSerializer,
 )
-from api.services import RandomSimulationBuilder
+from api.services import EaSimulationBuilder, RandomSimulationBuilder
 from common.models import Simulation, UserSettings
 
 
@@ -61,6 +61,11 @@ class SimulationViewSet(
             user_settings = UserSettings.objects.get(user=self.request.user)
         except UserSettings.DoesNotExist:
             raise PermissionDenied("User settings not found")
+
+        ea_assessments = getattr(serializer, "ea_assessments", None)
+        if ea_assessments is not None:
+            EaSimulationBuilder(user_settings).create(serializer, ea_assessments)
+            return
 
         RandomSimulationBuilder(user_settings).create(serializer)
 
