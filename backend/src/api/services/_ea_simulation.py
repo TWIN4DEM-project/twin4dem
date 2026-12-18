@@ -25,6 +25,7 @@ class EaSimulationBuilder:
 
     :param settings: Target user settings owning the new simulation.
     """
+
     _TIMESTAMP_GENERATOR_NAME = None
 
     def __init__(self, settings: UserSettings) -> None:
@@ -34,7 +35,9 @@ class EaSimulationBuilder:
         ret = object.__new__(cls)
         getattr(timestamps, _GENERATOR_EXPORT_NAME)
         if cls._TIMESTAMP_GENERATOR_NAME is None:
-            cls._TIMESTAMP_GENERATOR_NAME = f"{timestamps.__name__}.{_GENERATOR_EXPORT_NAME}"
+            cls._TIMESTAMP_GENERATOR_NAME = (
+                f"{timestamps.__name__}.{_GENERATOR_EXPORT_NAME}"
+            )
         return ret
 
     def create(
