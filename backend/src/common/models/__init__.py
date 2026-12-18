@@ -1,4 +1,6 @@
 from .runtime import (
+    ExecutiveAggrandisementAssessment,
+    ExecutiveAggrandisementAssessmentSchema,
     FixedDeltaGeneratorKwargs,
     Simulation,
     SimulationStep,
@@ -50,6 +52,8 @@ from .timeline import (
 )
 
 __all__ = (
+    "ExecutiveAggrandisementAssessment",
+    "ExecutiveAggrandisementAssessmentSchema",
     "FixedDeltaGeneratorKwargs",
     "Simulation",
     "SimulationStep",
