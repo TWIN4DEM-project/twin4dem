@@ -31,7 +31,7 @@ package = true
 namespace = true
 
 [tool.uv.sources]
-twin4dem-data-contracts = { git = "https://github.com/TWIN4DEM-project/twin4dem-data-contracts.git", rev = "v0.1.0" }
+twin4dem-data-contracts = { git = "https://github.com/TWIN4DEM-project/twin4dem-data-contracts.git", rev = "v0.2.0" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -68,6 +68,8 @@ extend-select = ["TID251"]
 "common.models.person._office_holding".msg = "Import from the public common.models.person interface instead."
 "common.models.person._party_membership".msg = "Import from the public common.models.person interface instead."
 "common.models.runtime._defaults".msg = "Import from the public common.models.runtime interface instead."
+"common.models.runtime._ea_assessment".msg = "Import from the public common.models.runtime interface instead."
+"common.models.runtime._ea_schema".msg = "Import from the public common.models.runtime interface instead."
 "common.models.runtime._generator_kwargs".msg = "Import from the public common.models.runtime interface instead."
 "common.models.runtime._simulation".msg = "Import from the public common.models.runtime interface instead."
 "common.models.runtime._step".msg = "Import from the public common.models.runtime interface instead."
