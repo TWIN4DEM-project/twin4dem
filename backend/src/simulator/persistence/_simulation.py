@@ -17,6 +17,7 @@ from common.models import (
 
 from ._base import SimulationPersistence
 
+_MIN_REQUESTED_STEPS = 1
 _SUBMODEL_TYPE_MAP = {
     SubmodelTypeDto.Cabinet: SubmodelType.EXECUTIVE,
     SubmodelTypeDto.Parliament: SubmodelType.LEGISLATIVE,
@@ -28,13 +29,22 @@ class DjangoSimulationPersistence(SimulationPersistence):
     """Persist simulation step outcomes and validate simulation existence."""
 
     def can_perform_step(self, simulation_id: int, step_count: int) -> bool:
-        """Return whether the target simulation exists and can advance.
+        """Return whether the target simulation exists and stays within ``step_count``.
 
         :param simulation_id: Target simulation primary key.
         :param step_count: Number of steps requested to run.
-        :returns: ``True`` when the simulation row exists.
+        :returns: ``True`` when the simulation exists and has enough remaining
+            steps (or an unbounded ``step_count``).
         """
-        return Simulation.objects.filter(pk=simulation_id).exists()
+        if step_count < _MIN_REQUESTED_STEPS:
+            return False
+        try:
+            simulation = Simulation.objects.get(pk=simulation_id)
+        except Simulation.DoesNotExist:
+            return False
+        if simulation.step_count is None:
+            return True
+        return simulation.current_step + step_count <= simulation.step_count
 
     def persist_step(self, payload: SimulationStepResult | dict) -> None:
         """Store a completed step's submodel results and advance ``current_step``.

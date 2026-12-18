@@ -270,3 +270,27 @@ def test_resolve_accepts_simulation_timestamp_override_without_step_no(
     )
 
     assert params["cabinet"]["label"] == "late-cab"
+
+
+def test_resolve_uses_first_step_when_multiple_unlogged_steps_exist(
+    world_simulation, step_factory, default_country, make_institution, dt
+):
+    Institution.objects.filter(
+        kind__country=default_country, kind__branch=InstitutionBranch.EXECUTIVE
+    ).delete()
+    make_institution(
+        InstitutionBranch.EXECUTIVE,
+        "early-cab",
+        size=2,
+        valid_from=(2020,),
+        valid_to=(2023,),
+    )
+    make_institution(
+        InstitutionBranch.EXECUTIVE, "late-cab", size=3, valid_from=(2023,)
+    )
+    step_factory(step_no=1, simulation_timestamp=dt(2021))
+    step_factory(step_no=2, simulation_timestamp=dt(2024))
+
+    params = _branch_map(SimulationSnapshotResolver(world_simulation).resolve())
+
+    assert params["cabinet"]["label"] == "early-cab"

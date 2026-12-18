@@ -204,6 +204,29 @@ def test_persist_can_perform_step_returns_false_when_simulation_missing(persiste
     assert not persistence.can_perform_step(999999, 1)
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "current_step,requested,expected",
+    [(0, 1, True), (0, 2, True), (1, 1, True), (2, 1, False), (1, 2, False)],
+)
+def test_persist_can_perform_step_respects_step_count_bound(
+    persistence, simulation, current_step, requested, expected
+):
+    simulation.step_count = 2
+    simulation.current_step = current_step
+    simulation.save(update_fields=["step_count", "current_step"])
+
+    assert persistence.can_perform_step(simulation.id, requested) is expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad_count", [0, -1])
+def test_persist_can_perform_step_rejects_non_positive_step_count(
+    persistence, simulation, bad_count
+):
+    assert not persistence.can_perform_step(simulation.id, bad_count)
+
+
 @pytest.mark.parametrize("payload", [42, ["not-a-model"]], ids=["int", "list"])
 def test_coerce_input_arg_rejects_unsupported_payload_types(payload):
     with pytest.raises(ValueError, match="Unsupported step payload type"):
